@@ -75,6 +75,7 @@ window.SettingsModal = {
     // the active state is a class and there is no second writer left to fight it.
     var navItems = [
       { tab: 'account', icon: 'sliders-horizontal', label: window.LocalSendPanel.text('通用','通用','General') },
+      { tab:'clipboard', icon:'clipboard', label:window.LocalSendPanel.text('剪貼簿','剪贴板','Clipboard') },
       { tab: 'everything', icon: 'search', label: 'Everything' },
       { tab: 'agent', icon: 'bot', label: 'MCP' },
       { tab: 'appearance', icon: 'palette', label: window.I18n.t('s2') },
@@ -245,6 +246,19 @@ window.SettingsModal = {
     const background = behavior.querySelector('#ll-run-in-background');
     background.checked = window.orbitAPI.dbGetSetting('locallink.runInBackground', false) === true;
     background.onchange = () => window.orbitAPI.dbSetSetting('locallink.runInBackground', background.checked);
+    if(window.orbitAPI.platform==='win32'){
+      const row=document.createElement('label'),box=document.createElement('input');
+      row.className='ll-setting-row';box.type='checkbox';box.id='ll-login-start';box.disabled=true;
+      row.append(t('系統啟動時執行','系统启动时运行','Run at sign-in'),box);
+      behavior.querySelector('.ll-settings-card-body').prepend(row);
+      const refresh=async value=>{
+        box.disabled=true;
+        try{box.checked=await window.orbitAPI.invoke('ll-login-start',value);}
+        catch(error){if(typeof value==='boolean')box.checked=!value;window.Toast?.show('LocalLink',error.message,'info');}
+        finally{box.disabled=false;}
+      };
+      box.onchange=()=>refresh(box.checked);void refresh();
+    }
     const historyCard = content.querySelector('#ll-show-history')?.closest('section');
     if (historyCard) historyCard.after(behavior); else content.appendChild(behavior);
     const cacheRow=content.querySelector('.ll-cache-row');
@@ -1605,6 +1619,8 @@ window.SettingsModal = {
         }
       })();
 
+    } else if(tabName==='clipboard'){
+      window.LocalClipboard.settings(content);
     } else if(tabName==='everything'){
       content.innerHTML=`<h3 class="ll-settings-title">Everything</h3>
         <section class="ll-settings-card"><div class="ll-settings-card-head">${t('索引','索引','Index')}</div><div class="ll-settings-card-body">

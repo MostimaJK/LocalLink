@@ -14,7 +14,11 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.2.0', 'Latest', [
+        versionBlock('1.2.1', 'Latest', [
+          ['Clipboard', ['Search local text and image history with a global shortcut. Share the clipboard with one paired device at a time.']],
+          ['Transfers', ['Compact received files list with optional multi-selection and lower memory use during speed tests.']]
+        ]) +
+        versionBlock('1.2.0', '', [
           ['Search', ['Find local files and folders, select multiple results and confirm to send. Windows x64 can reuse your Everything index.']],
           ['MCP', ['Connect a local stdio client to read authorized items, search permitted files and request transfers to paired devices.']],
           ['Transfers', ['Choose a route per device, test its bandwidth and browse large batches with fewer interface refreshes.']]

@@ -584,6 +584,13 @@ app.whenReady().then(async () => {
 
   // Init DB
   globalDb = new OrbitDatabase(app.getPath('userData'));
+  ipcMain.handle('ll-login-start', (event,enabled)=>{
+    if(process.platform!=='win32'||event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw Error('Unsupported request');
+    const options={path:process.env.PORTABLE_EXECUTABLE_FILE||process.execPath,args:app.isPackaged?[]:[app.getAppPath()]};
+    if(typeof enabled==='boolean')app.setLoginItemSettings({...options,name:'LocalLink',openAtLogin:enabled});
+    return app.getLoginItemSettings(options).openAtLogin;
+  });
+  const clips=require('./lib/clipboard-manager')(globalDb,()=>mainWindow,()=>localSendInstance);
   staging=new StagingRegistry(globalDb.db);
   staging.recover();
   tempDirPath = path.join(app.getPath('userData'), 'temp');
@@ -739,6 +746,7 @@ app.whenReady().then(async () => {
   const reportVisibility=()=>{if(!mainWindow.isDestroyed())mainWindow.webContents.send('locallink-window-visible',mainWindow.isVisible()&&!mainWindow.isMinimized());};
   for(const event of ['show','hide','minimize','restore'])mainWindow.on(event,reportVisibility);
   mainWindow.webContents.on('did-finish-load',reportVisibility);
+  mainWindow.webContents.once('did-finish-load',()=>{if(clips.state().shortcutFailed)mainWindow.webContents.send('ll-clipboard-shortcut-warning');});
   ipcMain.on('window-controls', (event, action) => {
     if (action === 'minimize') mainWindow.minimize();
     if (action === 'maximize') {
@@ -1756,6 +1764,7 @@ app.whenReady().then(async () => {
           staging, dataDir: app.getPath('userData'), receiveDir: globalDb.getSetting('locallink.receiveDir',path.join(app.getPath('downloads'),'LocalLink')),
           // No product capacity cap; transport validates safe integer byte counts.
           bandwidth: globalDb.getSetting('locallink.bandwidth', {}),
+          clipboardManager:clips,
           canTestSpeed:id=>globalDb.getSetting('locallink.trust.'+id,{}).paired===true,
           alias: () => currentIdentity.username,
           peer: peer => emit('locallink-lan-seen', peer),
@@ -1957,6 +1966,7 @@ app.whenReady().then(async () => {
     return {ok:false};
   });
   function saveDeviceTrust(peerId, value) {
+    if(!value.paired)clips.revoke(peerId);
     globalDb.setSetting('locallink.trust.'+peerId,value);
     if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('locallink-trust-changed',{peerId});
   }

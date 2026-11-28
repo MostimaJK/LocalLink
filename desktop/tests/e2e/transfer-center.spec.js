@@ -14,6 +14,7 @@ test('task and received navigation filters real store records and keeps device h
   await chooseSetting(page,'ll-center-filter','failed');await expect(page.locator('[data-retry="failed"]')).toBeVisible();await page.locator('[data-retry="failed"]').click();expect(await app.evaluate(()=>globalThis.__centerActions[1].args.id)).toBe('failed');
   await page.screenshot({path:path.resolve('../artifacts/transfer-center-tasks.png')});
   await page.locator('#btn-nav-storage').click();await expect(page.locator('.ll-center h2')).toHaveText('已接收檔案');await expect(page.locator('.ll-center-card')).toHaveCount(1);await expect(page.locator('[data-open="received"]')).toBeVisible();
+  await expect(page.locator('[data-clean]')).toHaveCount(0); await page.locator('#ll-multi').click();
   await page.locator('[data-clean]').check();await expect(page.locator('#ll-center-clean')).toBeEnabled();
   await page.locator('#ll-center-search').fill('missing');await expect(page.locator('.ll-center-card')).toHaveCount(0);await expect(page.locator('#ll-center-clean')).toBeDisabled();await page.locator('#ll-center-search').fill('photo');
   await page.screenshot({path:path.resolve('../artifacts/transfer-center-received.png')});

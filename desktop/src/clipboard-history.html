@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src data:; style-src 'unsafe-inline'"><title>LocalLink · 剪贴板历史</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui}body{margin:0;height:100vh;box-sizing:border-box;padding:8px;display:flex;flex-direction:column;background:Canvas;color:CanvasText;border:1px solid color-mix(in srgb,CanvasText 18%,Canvas)}
+input,button{box-sizing:border-box;width:100%;font:inherit;color:inherit;border-radius:6px}
+ .search{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 3px 0 10px;border-radius:7px;background:color-mix(in srgb,CanvasText 7%,Canvas)}
+.search:focus-within{background:color-mix(in srgb,CanvasText 12%,Canvas)}
+.search svg{width:15px;height:15px;flex:none;color:color-mix(in srgb,CanvasText 65%,Canvas)}
+.search:focus-within svg{color:CanvasText}
+.search input{flex:1;min-width:0;padding:0;background:transparent;border:0;outline:0;caret-color:CanvasText}
+.search input::-webkit-search-cancel-button{display:none}
+.search #clear{display:grid;place-items:center;width:28px;height:28px;padding:0;color:inherit}
+.search #clear[hidden]{display:none}
+main{overflow:auto;margin-top:6px;flex:1}button{display:block;padding:5px 9px;text-align:start;border:0;background:transparent;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button:hover{background:color-mix(in srgb,CanvasText 9%,Canvas)}button:focus{background:Highlight;color:HighlightText}
+p{margin:3px 8px;font-size:.85em;color:GrayText}p:empty{display:none}
+
+.grip{app-region:drag;-webkit-app-region:drag;display:grid;place-items:center;flex:0 0 16px;margin:-6px -6px 2px;user-select:none}
+.grip::after{content:"";width:30px;height:3px;border-radius:3px;background:color-mix(in srgb,CanvasText 27%,Canvas)}
+main{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,CanvasText 28%,Canvas) transparent}
+button.clip-image{display:flex;align-items:center;gap:10px}
+.clip-image img{width:76px;height:44px;object-fit:contain;border-radius:4px;background:color-mix(in srgb,CanvasText 6%,Canvas);pointer-events:none}
+@media(forced-colors:active){.search:focus-within{outline:1px solid Highlight}}
+</style>
+<div class="grip" title="拖动窗口"></div><div class="search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="m12.3 12.3 5 5"/></svg><input id="query" type="search" aria-label="搜索剪贴板历史" placeholder="搜索历史" autofocus><button type="button" id="clear" aria-label="清空搜索" title="清空搜索" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button></div><main id="items"></main><p id="status" role="status"></p><script src="js/clipboard-popup.js"></script></html>

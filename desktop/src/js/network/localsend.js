@@ -38,6 +38,10 @@ async function destinationParent(root,name){
 }
 const manifestLimit=32*1024*1024;
 const probeBytes=8*1024*1024;
+const probeChunk=Buffer.alloc(64*1024);
+function* probePayload(){
+ for(let offset=0;offset<probeBytes;offset+=probeChunk.length)yield probeChunk;
+}
 class LocalSend {
  constructor(opts){this.routeTests=new Map();this.endpoints=new Map();this.manualEndpoints=new Map();this.uploadBudget=new Budget();this.downloadBudget=new Budget();this.setBandwidth(opts.bandwidth);this.opts={...opts,maxBytes:opts.maxBytes ?? Number.MAX_SAFE_INTEGER};this.peers=new Map();this.sessions=new Map();this.waiters=new Set();this.sockets=new Set();this.closed=false;this.outgoing=new Map();this.requests=new Set();this.idleMs=opts.idleTimeoutMs||120000;}
  setBandwidth(value){const limits=normalizeLimits(value);this.uploadBudget.set(limits.upload);this.downloadBudget.set(limits.download);}
@@ -53,7 +57,7 @@ class LocalSend {
   return Math.max(0,available);
  }
  get pending(){return this.waiters.size>0;}
- info(){return {alias:this.opts.alias(),version:'2.2',deviceModel:process.platform,deviceType:'desktop',fingerprint:this.fingerprint,port:this.port,protocol:'https',download:false,locallink:{receipts:1,messages:1,speedTest:1,streamDigest:1}};}
+ info(){return {alias:this.opts.alias(),version:'2.2',deviceModel:process.platform,deviceType:'desktop',fingerprint:this.fingerprint,port:this.port,protocol:'https',download:false,locallink:{clipboard:this.opts.clipboardManager?1:0,receipts:1,messages:1,speedTest:1,streamDigest:1}};}
  async start(){
   const certFile=path.join(this.opts.dataDir,'locallink-tls.json');
   let pem;
@@ -160,12 +164,18 @@ class LocalSend {
      return reply(bytes===probeBytes?200:400,{bytes});
     }
     res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':probeBytes});
-    await new Promise(resolve=>{res.once('close',resolve);res.end(Buffer.alloc(probeBytes),resolve);});
+    await pipeline(probePayload(),res);
     return;
    }finally{clearTimeout(deadline);this.probeServing=false;}
   }
   if(action==='register'){const p=await jsonBody(req);this.observe(p,ip);return reply(200,this.info());}
   const waiter=authenticatedPeerId||ip;
+  if(action==='locallink-clipboard'){
+   const manager=this.opts.clipboardManager;
+   if(!authenticatedPeerId || !manager?.allowed(authenticatedPeerId))return reply(403);
+   if(!await manager.receive(authenticatedPeerId,await jsonBody(req,12*1024*1024)))return reply(403);
+   return reply(200,{received:true});
+  }
   if(action==='locallink-pair'){
    if(this.waiters.has(waiter)||this.waiters.size>=16)return reply(409);
    this.waiters.add(waiter);
@@ -392,7 +402,7 @@ class LocalSend {
   try{
    const peer=await this.reachable(id,override);const speeds={};
    for(const direction of ['upload','download']){
-    const body=direction==='upload'?Buffer.alloc(probeBytes):{};
+    const body={};
     const start=performance.now();
     const result=await this.request(peer,'speed-'+direction,body,null,{probeDownload:direction==='download',signal:AbortSignal.timeout(30000)});
     if(result.bytes!==probeBytes)throw Error('Incomplete speed test');
@@ -407,7 +417,7 @@ class LocalSend {
   if(action.startsWith('prepare-upload') && raw.length>manifestLimit)throw Error('File list too large');
   return new Promise((resolve,reject)=>{
    const client=peer.protocol==='https'?https:http;
-   const req=client.request({host:peer.ip,localAddress:peer.localAddress,port:peer.port,path:PREFIX+action,method:'POST',agent:options.agent||false,rejectUnauthorized:false,cert:this.pem?.cert,key:this.pem?.private,signal:options.signal,headers:{'Content-Type':file?'application/octet-stream':'application/json',...(file?.streamDigest?{Trailer:'X-LocalLink-SHA256'}:{'Content-Length':file?file.size:raw.length})}},res=>{
+   const req=client.request({host:peer.ip,localAddress:peer.localAddress,port:peer.port,path:PREFIX+action,method:'POST',agent:options.agent||false,rejectUnauthorized:false,cert:this.pem?.cert,key:this.pem?.private,signal:options.signal,headers:{'Content-Type':file?'application/octet-stream':'application/json',...(file?.streamDigest?{Trailer:'X-LocalLink-SHA256'}:{'Content-Length':file?file.size:action==='speed-upload'?probeBytes:raw.length})}},res=>{
     if(peer.localAddress && res.socket?.localAddress?.replace(/^::ffff:/,'')!==peer.localAddress){
      res.destroy();return reject(Error('Unexpected transfer interface'));
     }
@@ -425,6 +435,7 @@ class LocalSend {
    this.requests.add(req);req.once('close',()=>this.requests.delete(req));
    req.setTimeout(options.timeout??(action.startsWith('prepare-upload')||action==='locallink-message'?0:this.idleMs),()=>req.destroy(new Error('Transfer timed out')));req.on('error',reject);
    const send=()=>{
+    if(action==='speed-upload'){pipeline(probePayload(),req).catch(error=>req.destroy(error));return;}
     if(!file){req.end(raw);return;}
     const input=fs.createReadStream(file.path),limiter=this.uploadBudget.stream();
     let bytes=0;

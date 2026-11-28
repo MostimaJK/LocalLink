@@ -1,5 +1,9 @@
 # LocalLink Changelog
 
+## v1.2.1 — Clipboard history and sharing
+
+Local clipboard history, screenshot previews and one-to-one clipboard sharing. [Release notes](docs/RELEASE-NOTES-1.2.1.md)
+
 ## v1.2.0 — Desktop release
 
 Everything file and folder search, local MCP access, per-device transfer routes and smoother batch conversations. [Release notes](docs/RELEASE-NOTES-1.2.0.md)

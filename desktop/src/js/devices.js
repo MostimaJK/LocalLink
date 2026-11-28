@@ -129,6 +129,8 @@ window.LocalLinkDevices = {
       <p class="ll-settings-copy">${t('僅控制本機接收對方內容的權限，收藏不代表信任。','仅控制本机接收对方内容的权限，收藏不代表信任。','Controls what this computer receives. Favorites do not grant trust.')}</p>
       ${paired?`<label class="ll-setting-row"><span class="ll-setting-label">${t('自動接收此裝置的內容','自动接收此设备的内容','Automatically receive from this device')}</span><input class="ll-switch" type="checkbox" role="switch" data-auto-receive ${state.autoReceive?'checked':''}></label>`:''}
       <p role="status" class="ll-settings-copy"></p>`;
+    section.closest('dialog')?.querySelector('#device-error')?.parentElement.querySelector('[data-clipboard-slot]')?.remove();
+    if(paired)window.LocalClipboard.device(section,peer);
     const action=section.querySelector('[data-trust-action]');
     action.disabled=!paired&&!this.isNearby(peer);
     const run=async(channel,payload)=>{
@@ -233,7 +235,8 @@ window.LocalLinkDevices = {
       const grantKey='agent.peer.'+peer.userId;
       check.checked=window.orbitAPI.dbGetSetting(grantKey,false);
       grant.append(window.LocalSendPanel.text('允許 MCP 讀取此裝置已驗證的收件','允许 MCP 读取此设备已验证的收件','Allow MCP to read authenticated items from this device'),check);
-      dialog.querySelector('#device-error').before(grant);
+      const clipboardRow=dialog.querySelector('[data-clipboard-slot]');
+      (clipboardRow||dialog.querySelector('#device-error')).before(grant);
       permissionWrites.push(()=>window.orbitAPI.dbSetSetting(grantKey,check.checked));
     }
   }
