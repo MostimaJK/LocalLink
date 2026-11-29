@@ -1,12 +1,12 @@
 # LocalLink
 
-[繁體中文](README.zh-TW.md)
+**English** · [繁體中文](README.zh-TW.md)
 
-LocalLink shares files, folders and text across a local network. **Desktop release 1.2.1** targets Windows x64 and macOS.
+Share files, folders and text between Windows and Mac computers on the same local network. Each device has its own conversation and transfer history.
 
-Enable clipboard history in Settings or select one paired device for clipboard sharing in Device details.
+[Download the latest release](https://github.com/MostimaJK/LocalLink/releases/latest) · [What's new in 1.2.1](docs/RELEASE-NOTES-1.2.1.md)
 
-Search for local files and folders from the magnifying glass in a device conversation. On Windows x64, LocalLink can reuse an existing Everything index or start its bundled Everything engine. Select the results and confirm to send. In **Settings → MCP**, copy the configuration to a local stdio client to read authorized items or request a file transfer.
+![Received files with actions to open each file or its folder](docs/screenshots/received-en.png)
 
 ## Download
 
@@ -26,20 +26,20 @@ If a 1.0.7 Windows update downloads but does not restart, exit LocalLink complet
 
 In the Windows Setup edition, open **Settings → About → Check for updates** and choose **Download, install and restart**. Finish active transfers first. If installation is interrupted, return to About to review the result and retry the verified package.
 
-## Features
+## Quick start
 
-Nearby discovery, favorites, aliases, files, images, folders with their directory structure and native LocalLink text. Includes progress, cancellation, retry, history, backups, receive-folder selection, pairing, authorized auto-receive, bandwidth limits and Windows adapter information.
+1. Connect both computers to the same local network and open LocalLink on each.
+2. Select a nearby device, drop a file into its conversation and confirm the transfer. Sending a folder preserves its directory structure.
+3. To share clipboard contents, pair the computers and select each other in **Device details**. Each computer shares with one trusted device at a time.
 
-File sizes are limited by available storage and system limits. English is the default for new profiles. Traditional Chinese and Simplified Chinese are available in Settings → General. Existing preferences are preserved.
+## Everyday workflows
 
-In Device details, use **Remove trust** beside the trust status to revoke pairing. For multi-phone sharing, use the QR panel to invite phones and choose files. Open the group conversation to see shared files and messages.
+- **Find a file and send it.** Use the magnifying glass in a conversation to search local files and folders. Windows x64 can reuse an existing Everything index or use the bundled engine.
+- **Recall something you copied.** Enable local history in **Settings → Clipboard**. A customizable global shortcut opens a searchable list of text and image previews. Clipboard sharing works independently.
+- **Work with an AI agent.** Copy the configuration from **Settings → MCP** into a local stdio client to read authorized items or request a file transfer.
+- **Connect phones and manage transfers.** Invite phones by QR code, select a network route per computer, test its bandwidth and manage received files with multi-selection.
 
-## Screenshots
-
-Traditional Chinese interface with demonstration data:
-
-![Device conversation](docs/screenshots/device-conversation.png)
-![General settings](docs/screenshots/general-settings.png)
+![Clipboard settings with shortcut, detection interval and appearance controls](docs/screenshots/clipboard-settings-en.png)
 
 ## Run from source
 
