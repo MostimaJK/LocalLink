@@ -288,11 +288,11 @@ test('real file conversation: manual discovery, text, batch, paste, folder and h
   await drop([files[0]]);await drop(files);
   await expect(page.locator('.ll-composer')).toContainText('待傳送 · 2');
   await expect(page.locator('.ll-draft-bubble')).toContainText('Notes.txt');
-  await page.locator('.ll-draft-actions').getByRole('button',{name:'取消',exact:true}).click();
+  await page.locator('.ll-draft-row').getByRole('button',{name:'取消待傳送',exact:true}).click();
   await expect(page.locator('.ll-draft-bubble')).toHaveCount(0);
   expect(incoming.filter(r=>r.status==='received')).toHaveLength(1);
   await drop(files);
-  await page.locator('.ll-draft-confirm').click();
+  await page.locator('.ll-draft-row').getByRole('button',{name:'傳送',exact:true}).click();
   await expect(page.locator('[data-status="delivered"]')).toHaveCount(3);
   expect(incoming.filter(r=>r.status==='received').length).toBe(3);
   const png=await require('sharp')({create:{width:900,height:480,channels:3,background:'#2463ba'}}).png().toBuffer();
