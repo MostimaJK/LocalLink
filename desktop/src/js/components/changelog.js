@@ -14,7 +14,11 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.2.2', 'Latest', [
+        versionBlock('1.2.3', 'Latest', [
+          ['Devices', ['Device lists and conversations distinguish LocalLink from LocalSend-compatible clients.']],
+          ['Transfer history', ['Delete local records for a device by date range from Device details. Saved files are kept.']]
+        ]) +
+        versionBlock('1.2.2', '', [
           ['MCP', ['Send permitted files directly to online paired devices. Receivers apply their own acceptance settings.']],
           ['Transfers', ['Refresh Windows adapter details in the background. File cards have compact controls and cancellation notices clear after three seconds.']],
           ['Windows', ['Keep the LocalLink title in the taskbar preview while using keyboard shortcuts.']]

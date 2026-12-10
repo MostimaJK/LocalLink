@@ -34,7 +34,10 @@ window.LocalLinkDevices = {
     const wasNearby=this.isNearby(peer);
     this.nearby.set(this.key(peer.userId), Date.now());
     const meta=this.get(peer);
-    if(peer.deviceType&&meta.detectedType!==peer.deviceType)window.orbitAPI.dbSetSetting(this.key(peer.userId),{...meta,detectedType:peer.deviceType});
+    const detectedType=peer.deviceType||meta.detectedType;
+    const localLinkClient=peer.localLinkClient??meta.localLinkClient;
+    if(detectedType!==meta.detectedType||localLinkClient!==meta.localLinkClient)
+      window.orbitAPI.dbSetSetting(this.key(peer.userId),{...meta,detectedType,localLinkClient});
     const existing=window.store.getState().friends.find(friend=>friend.userId===peer.userId);
     if(wasNearby&&existing&&Object.keys(peer).every(key=>key==='lastSeen'||existing[key]===peer[key])){
       if(peer.lastSeen)existing.lastSeen=peer.lastSeen;
@@ -55,6 +58,11 @@ window.LocalLinkDevices = {
   key(id) { return 'locallink.device.' + window.store.getState().currentUser.userId + '.' + id; },
   get(peer) { return window.orbitAPI.dbGetSetting(this.key(peer.userId), {}) || {}; },
   name(peer) { if (peer.userId === 'local-echo') return window.LocalSendPanel.text('本機回音','本机回声','Local echo'); return this.get(peer).alias || peer.username || 'Unnamed device'; },
+  clientLabel(peer) {
+    return (peer.localLinkClient??this.get(peer).localLinkClient)===true
+      ? 'LocalLink'
+      : window.LocalSendPanel.text('相容 LocalSend','兼容 LocalSend','LocalSend compatible');
+  },
   icon(peer) { const meta=this.get(peer);const type=meta.type&&meta.type!=='unknown'?meta.type:peer.deviceType||meta.detectedType;return {phone:'smartphone',mobile:'smartphone',desktop:'monitor',laptop:'laptop',tablet:'tablet',server:'server',headless:'server',web:'globe'}[type]||'monitor-smartphone'; },
   connectDialog(){
     if(document.getElementById('ll-connect-dialog'))return;
@@ -171,6 +179,101 @@ window.LocalLinkDevices = {
     if(pref&&!routes.some(r=>r.key===pref))select.add(new Option(pref+'（离线）',pref));
     select.value=pref;
   },
+  deleteHistory(peer,feedback){
+    const t=window.LocalSendPanel.text;
+    const dialog=document.createElement('dialog');
+    dialog.id='ll-delete-history';dialog.className='ll-connect-dialog';
+    dialog.setAttribute('aria-labelledby','ll-delete-history-title');
+    dialog.innerHTML=`<form>
+      <h2 id="ll-delete-history-title"></h2>
+      <p class="ll-settings-copy">${t('僅刪除本機傳輸記錄，已儲存的檔案會保留。','仅删除本机传输记录，已保存的文件会保留。','Deletes local transfer history only. Saved files are kept.')}</p>
+      <label for="ll-delete-history-range">${t('時間範圍','时间范围','Date range')}</label>
+      <select id="ll-delete-history-range" aria-label="${t('時間範圍','时间范围','Date range')}">
+        <option value="today">${t('今天','今天','Today')}</option>
+        <option value="week">${t('最近 7 天','最近 7 天','Last 7 days')}</option>
+        <option value="custom">${t('自訂日期','自定义日期','Custom dates')}</option>
+        <option value="all">${t('全部記錄','全部记录','All records')}</option>
+      </select>
+      <div class="ll-delete-history-dates" hidden>
+        <label>${t('開始日期','开始日期','Start date')}<input type="date" name="start"></label>
+        <label>${t('結束日期','结束日期','End date')}<input type="date" name="end"></label>
+      </div>
+      <p class="ll-delete-history-count" role="status"></p>
+      <p class="ll-error" role="alert"></p>
+      <div class="ll-device-actions"><button type="button" data-device-cancel>${t('取消','取消','Cancel')}</button>
+      <button type="submit" class="ll-delete-history-confirm" disabled></button></div>
+    </form>`;
+    const name=this.name(peer);
+    dialog.querySelector('h2').textContent=t(`刪除與 ${name} 的傳輸記錄`,`删除与 ${name} 的传输记录`,`Delete transfer history with ${name}`);
+    const form=dialog.querySelector('form'),range=form.querySelector('select'),dates=form.querySelector('.ll-delete-history-dates');
+    const summary=form.querySelector('[role=status]'),error=form.querySelector('[role=alert]');
+    const confirm=form.querySelector('[type=submit]'),cancel=form.querySelector('[data-device-cancel]');
+    const deleteLabel=t('刪除傳輸記錄','删除传输记录','Delete transfer history');
+    const failure=t('無法更新傳輸記錄，請重試。','无法更新传输记录，请重试。','Could not update transfer history. Try again.');
+    let preview,revision=0,busy=false;
+    const showCounts=result=>{
+      const {total,incoming,outgoing}=result;
+      summary.textContent=t(`將刪除本機 ${total} 筆記錄（傳送 ${outgoing} 筆、接收 ${incoming} 筆）`,
+        `将删除本机 ${total} 条记录（发送 ${outgoing} 条、接收 ${incoming} 条）`,
+        `Local records to delete: ${total} (sent: ${outgoing}, received: ${incoming})`);
+      confirm.textContent=range.value==='all'&&total?t(`刪除全部 ${total} 筆記錄`,`删除全部 ${total} 条记录`,`Delete all ${total} records`):deleteLabel;
+      confirm.disabled=!total;
+    };
+    const refresh=async()=>{
+      if(busy)return;
+      const requestRevision=++revision;
+      preview=null;confirm.disabled=true;confirm.textContent=deleteLabel;error.textContent='';
+      dates.hidden=range.value!=='custom';
+      const request={peerId:peer.userId};
+      if(range.value!=='all'){
+        const start=new Date(),end=new Date();
+        start.setHours(0,0,0,0);end.setHours(0,0,0,0);
+        if(range.value==='week')start.setDate(start.getDate()-6);
+        if(range.value==='custom'){
+          start.setTime(new Date(form.elements.start.value+'T00:00:00').getTime());
+          end.setTime(new Date(form.elements.end.value+'T00:00:00').getTime());
+          if(!Number.isFinite(+start)||!Number.isFinite(+end)||start>end){
+            summary.textContent=t('請選擇有效的開始及結束日期。','请选择有效的开始及结束日期。','Choose valid start and end dates.');
+            return;
+          }
+        }
+        end.setDate(end.getDate()+1);
+        request.from=+start;request.to=+end;
+      }
+      summary.textContent=t('正在統計…','正在统计…','Counting records…');
+      try{
+        const result=await window.orbitAPI.invoke('locallink-device-history',request);
+        if(!dialog.open||requestRevision!==revision)return;
+        if(!result.ok)throw Error(failure);
+        preview={request,counts:result};showCounts(result);
+      }catch{
+        if(dialog.open&&requestRevision===revision){summary.textContent='';error.textContent=failure;}
+      }
+    };
+    form.onchange=refresh;
+    cancel.onclick=()=>dialog.close();
+    dialog.oncancel=event=>{if(busy)event.preventDefault();};
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      if(busy||!preview?.counts.total)return;
+      busy=true;form.inert=true;confirm.disabled=true;error.textContent='';
+      const {request,counts}=preview;
+      try{
+        const result=await window.orbitAPI.invoke('locallink-device-history',{...request,expected:counts});
+        if(!result.ok)throw Error(failure);
+        if(result.changed){
+          error.textContent=t('記錄數量已變更，請確認新數量。','记录数量已变化，请确认新数量。','The record count changed. Review the new total.');
+          preview.counts=result;showCounts(result);
+        }else{
+          feedback.textContent=t(`已刪除本機 ${result.deleted} 筆記錄`,`已删除本机 ${result.deleted} 条记录`,`Deleted ${result.deleted} local records`);
+          dialog.close();
+        }
+      }catch{error.textContent=failure;confirm.disabled=false;}
+      finally{busy=false;form.inert=false;if(dialog.open&&!confirm.disabled)confirm.focus();}
+    };
+    dialog.onclose=()=>{window.LocalLinkSelect.close();dialog.remove();};
+    document.body.appendChild(dialog);window.LocalLinkSelect.enhance(dialog);dialog.showModal();refresh();
+  },
   edit(peer) {
     if (document.getElementById('device-details-dialog')) return;
     const meta = this.get(peer);
@@ -185,7 +288,8 @@ window.LocalLinkDevices = {
       control.style.borderRadius = '6px';
       control.style.padding = '8px';
     });
-    dialog.querySelector('#device-reported-name').textContent = peer.username;
+    const lanPeer=peer.userId.startsWith('localsend:');
+    dialog.querySelector('#device-reported-name').textContent = peer.username+(lanPeer?' · '+this.clientLabel(peer):'');
     dialog.querySelector('#device-reported-name').style.cssText='color:var(--text-secondary);margin-bottom:20px';
     dialog.querySelector('#device-alias').value = meta.alias || '';
     dialog.querySelector('#device-type').value = meta.type || 'unknown';
@@ -228,6 +332,13 @@ window.LocalLinkDevices = {
       const clipboardRow=dialog.querySelector('[data-clipboard-slot]');
       (clipboardRow||dialog.querySelector('#device-error')).before(grant);
       permissionWrites.push(()=>window.orbitAPI.dbSetSetting(grantKey,check.checked));
+      const t=window.LocalSendPanel.text,history=document.createElement('section');
+      history.className='ll-device-trust';
+      history.innerHTML=`<div class="ll-trust-heading"><h3>${t('傳輸記錄','传输记录','Transfer history')}</h3>
+        <div class="ll-file-actions"><button type="button" data-delete-device-history>${t('刪除傳輸記錄','删除传输记录','Delete transfer history')}</button></div></div>
+        <p class="ll-settings-copy" role="status"></p>`;
+      history.querySelector('button').onclick=()=>this.deleteHistory(peer,history.querySelector('[role=status]'));
+      dialog.querySelector('#device-error').before(history);
     }
   }
 };

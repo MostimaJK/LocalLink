@@ -2392,6 +2392,14 @@ app.whenReady().then(async () => {
     if(!record||!['delivered','received','failed','cancelled'].includes(record.status))return {ok:false,error:'Transfer is still active'};
     globalDb.transfers.remove(id);mainWindow?.webContents.send('locallink-history-changed');return {ok:true}; // Files are intentionally retained.
   });
+  ipcMain.handle('locallink-device-history',(event,request)=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)return {ok:false};
+    try{
+      const result=globalDb.transfers.deviceHistory(request);
+      if(result.deleted)mainWindow.webContents.send('locallink-history-changed',{peerId:request.peerId});
+      return {ok:true,...result};
+    }catch{return {ok:false};}
+  });
   ipcMain.on('network-connect', (event, ip, port) => {
     if (socketInstance) {
       var localIp = getLocalIPv4();

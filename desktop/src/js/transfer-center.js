@@ -60,5 +60,8 @@ window.TransferCenter={
 const refreshTransferCenter=()=>{if(window.TransferCenter.timer)return;window.TransferCenter.timer=setTimeout(()=>{window.TransferCenter.timer=null;window.TransferCenter.badge();window.TransferCenter.rows();},200);};
 window.orbitAPI.on('locallink-batch-progress',refreshTransferCenter);
 window.orbitAPI.on('locallink-transfer-result',refreshTransferCenter);
-window.orbitAPI.on('locallink-history-changed',refreshTransferCenter);
+window.orbitAPI.on('locallink-history-changed',change=>{
+ if(change?.peerId)for(const options of Object.values(window.TransferCenter.options))options.offset=0;
+ refreshTransferCenter();
+});
 window.addEventListener('locallink-language-change',()=>{const mode=window.store.getState().activeChatId?.split(':')[1];if(window.store.getState().activeChatId?.startsWith('locallink-view:'))window.TransferCenter.render(window.ChatPanel.container,mode);});

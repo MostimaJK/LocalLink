@@ -140,7 +140,8 @@ class LocalSend {
   const entries=this.endpoints.get(id);
   for(const [key,value] of entries)if(Date.now()-value.seen>45000)entries.delete(key);
   entries.set(ip,peer);
-  this.opts.peer?.({userId:id,username:p.alias,manualEndpoint:this.manualEndpoints.has(id),usertag:'LocalSend',status:'online',ip,transport:'localsend',lastSeen:Date.now(),deviceType:p.deviceType,deviceModel:p.deviceModel});
+  const localLinkClient=['clipboard','receipts','messages','speedTest','streamDigest'].some(key=>p.locallink?.[key]===1);
+  this.opts.peer?.({userId:id,username:p.alias,manualEndpoint:this.manualEndpoints.has(id),usertag:'LocalSend',status:'online',ip,transport:'localsend',lastSeen:Date.now(),deviceType:p.deviceType,deviceModel:p.deviceModel,localLinkClient});
   return peer;
  }
  async route(req,res){

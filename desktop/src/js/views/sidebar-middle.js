@@ -841,6 +841,9 @@ window.SidebarMiddle = {
       }
     }
 
+    if (friend.userId.startsWith('localsend:')) {
+      subtitleHtml = window.Sanitize.escapeHtml(window.LocalLinkDevices.clientLabel(friend));
+    }
     if (opts.closed) {
       subtitleHtml = '<span style="display:inline-flex;align-items:center;gap:4px;color:var(--text-muted);">' +
         '<i data-lucide="archive" style="width:12px;height:12px;"></i> Closed \u2014 click to reopen</span>';

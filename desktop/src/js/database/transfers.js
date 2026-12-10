@@ -51,7 +51,7 @@ class TransferStore {
   return row?JSON.parse(row.payload):null;
  }
  batchSummary(id){
-  return this.db.prepare(`SELECT count(*) FILTER (WHERE status IN ('received','delivered','failed','cancelled')) AS finished,
+  return this.db.prepare(`SELECT count(*) AS total,count(*) FILTER (WHERE status IN ('received','delivered','failed','cancelled')) AS finished,
     count(*) FILTER (WHERE status='failed') AS failed,count(*) FILTER (WHERE status='cancelled') AS cancelled
     FROM locallink_transfers WHERE json_extract(payload,'$.batchId')=?`).get(id);
  }
@@ -60,6 +60,28 @@ class TransferStore {
   this.put.run({id:r.id,peerId:r.peerId,startedAt:r.startedAt||r.time||0,name:r.name||'',status:r.status||'failed',direction:r.direction||(r.status==='received'?'incoming':'outgoing'),payload:JSON.stringify(r)});
  }
  get(id){const row=this.db.prepare('SELECT payload FROM locallink_transfers WHERE id=?').get(id);return row?JSON.parse(row.payload):null;}
+ deviceHistory({peerId,from=null,to=null,expected}){
+  if(typeof peerId!=='string'||!peerId.startsWith('localsend:')||peerId.length<=10||peerId.length>138||
+     ((from!==null||to!==null)&&(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from>=to))||
+     (expected!==undefined&&(!Number.isSafeInteger(expected?.total)||!Number.isSafeInteger(expected?.incoming)||
+       !Number.isSafeInteger(expected?.outgoing)||expected.total<=0||expected.incoming<0||expected.outgoing<0)))
+   throw Error('Invalid history selection');
+  const where="peerId=? AND status IN ('delivered','received','failed','cancelled')"+(from===null?'':' AND startedAt>=? AND startedAt<?');
+  const args=from===null?[peerId]:[peerId,from,to];
+  const count=()=>this.db.prepare(`SELECT count(*) AS total,
+   count(*) FILTER (WHERE direction='incoming') AS incoming,
+   count(*) FILTER (WHERE direction='outgoing') AS outgoing FROM locallink_transfers WHERE ${where}`).get(...args);
+  this.flush();
+  if(expected===undefined)return count();
+  return this.db.transaction(()=>{
+   const counts=count();
+   if(counts.total!==expected.total||counts.incoming!==expected.incoming||counts.outgoing!==expected.outgoing)
+    return {...counts,changed:true};
+   this.db.prepare("DELETE FROM settings WHERE key IN (SELECT 'agent.item.'||id FROM locallink_transfers WHERE "+where+')').run(...args);
+   const deleted=this.db.prepare('DELETE FROM locallink_transfers WHERE '+where).run(...args).changes;
+   return {...counts,deleted};
+  })();
+ }
  list({peerId,batchId,query='',status,direction,from,to,kind,statuses,filesOnly,limit=200,offset=0,all=false}={}){
   const where=[],params=[];
   if(peerId){where.push('peerId=?');params.push(peerId);}

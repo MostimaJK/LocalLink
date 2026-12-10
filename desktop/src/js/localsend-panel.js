@@ -229,7 +229,7 @@ window.LocalSendPanel = {
     if(!visibleBatches.has(r.batchId)){
      visibleBatches.add(r.batchId);
      const batch=this.batches.get(r.batchId)||window.orbitAPI.sendSync('locallink-batch-summary',r.batchId);
-     feed+='<article class="ll-transfer '+(incoming?'ll-incoming':'ll-outgoing')+'"><div class="ll-bubble"><strong data-batch-caption>'+this.batchCaption(batch,r.batchCount)+'</strong><span data-batch-counts>'+this.batchCounts(batch,incoming)+'</span>'+
+     feed+='<article class="ll-transfer '+(incoming?'ll-incoming':'ll-outgoing')+'"><div class="ll-bubble"><strong data-batch-caption>'+this.batchCaption(batch,batch?.total??r.batchCount)+'</strong><span data-batch-counts>'+this.batchCounts(batch,incoming)+'</span>'+
       '<div class="ll-file-actions"><button data-show-batch="'+esc(r.batchId)+'" aria-expanded="'+this.expandedBatches.has(r.batchId)+'">'+icon('files')+t('檔案明細','文件明细','File details')+'</button>'+
        (batch?.failed?'<button data-failed-batch="'+esc(r.batchId)+'">'+icon('circle-alert')+t('查看失敗項目','查看失败项目','View failed files')+'</button>':'')+'</div></div></article>';
     }
@@ -274,7 +274,7 @@ window.LocalSendPanel = {
   const shell=document.createElement('template');
   const feedback=this.feedback.get(peer.userId);
   shell.innerHTML='<section class="ll-conversation">'+
-   '<header class="chat-header ll-chat-header"><span class="ll-device-icon">'+icon(window.LocalLinkDevices.icon(peer))+'</span><div class="ll-peer-heading"><h2>'+esc(name)+'</h2><p><span class="ll-presence '+(nearby?'online':'')+'"></span>'+t(nearby?'附近的裝置':'裝置離線',nearby?'附近的设备':'设备离线',nearby?'Nearby device':'Device offline')+'<span class="ll-protocol"> · LocalSend</span></p></div><span class="ll-header-route"><select id="device-transfer-route" aria-label="传输线路"><option>自动</option></select></span><button id="ll-open-receive-folder" class="ll-header-folder" title="'+t('開啟接收資料夾','打开接收文件夹','Open receive folder')+'">'+icon('folder-open')+'<span>'+t('開啟資料夾','打开文件夹','Open folder')+'</span></button><button id="btn-device-details" class="ll-icon-button" title="'+t('裝置詳情','设备详情','Device details')+'" aria-label="'+t('裝置詳情','设备详情','Device details')+'">'+icon('info')+'</button></header>'+
+   '<header class="chat-header ll-chat-header"><span class="ll-device-icon">'+icon(window.LocalLinkDevices.icon(peer))+'</span><div class="ll-peer-heading"><h2>'+esc(name)+'</h2><p><span class="ll-presence '+(nearby?'online':'')+'"></span>'+t(nearby?'附近的裝置':'裝置離線',nearby?'附近的设备':'设备离线',nearby?'Nearby device':'Device offline')+'<span class="ll-protocol"> · '+esc(window.LocalLinkDevices.clientLabel(peer))+'</span></p></div><span class="ll-header-route"><select id="device-transfer-route" aria-label="传输线路"><option>自动</option></select></span><button id="ll-open-receive-folder" class="ll-header-folder" title="'+t('開啟接收資料夾','打开接收文件夹','Open receive folder')+'">'+icon('folder-open')+'<span>'+t('開啟資料夾','打开文件夹','Open folder')+'</span></button><button id="btn-device-details" class="ll-icon-button" title="'+t('裝置詳情','设备详情','Device details')+'" aria-label="'+t('裝置詳情','设备详情','Device details')+'">'+icon('info')+'</button></header>'+
    '<div class="ll-conversation-tools"><input id="ll-search-files" type="search" value="'+esc(query)+'" placeholder="'+t('搜尋此裝置的檔案','搜索此设备的文件','Search files on this device')+'" aria-label="'+t('搜尋檔案','搜索文件','Search files')+'"></div>'+
    '<div class="ll-timeline" role="region" aria-label="'+t('檔案會話','文件会话','File conversation')+'" tabindex="0" data-peer-id="'+esc(peer.userId)+'">'+(offset?'<button id="ll-newer-records" class="ll-load-more">'+t('較新記錄','较新记录','Newer records')+'</button>':'')+(records.length===limit?'<button id="ll-more-records" class="ll-load-more">'+t('載入更早記錄','加载更早记录','Load earlier records')+'</button>':'')+(feed||(query?'<p class="ll-conversation-empty">'+t('沒有符合的檔案','没有匹配的文件','No matching files')+'</p>':'<div class="ll-conversation-empty"><span class="ll-empty-icon">'+icon('files')+'</span><h3>'+t('與此裝置分享檔案','与此设备分享文件','Share files with this device')+'</h3><p>'+t('傳送和接收的檔案會依時間顯示在這裡','发送和接收的文件会按时间显示在这里','Sent and received files appear here in order')+'</p></div>'))+'</div>'+
    '<footer class="ll-composer"><p id="localsend-feedback" role="status"'+(feedback?.temporary?' class="ll-feedback-neutral"':'')+'>'+esc(feedback?.message||'')+'</p><div class="ll-compose-wrapper"><button id="localsend-send" class="ll-icon-button" title="'+t('選擇檔案','选择文件','Choose files')+'" aria-label="'+t('選擇檔案','选择文件','Choose files')+'" '+(busy||!canSend?'disabled':'')+'>'+icon('file')+'</button><textarea id="ll-message-input" rows="1" maxlength="65000" placeholder="'+t(canSend?'輸入文字、連結，或拖入檔案':'裝置離線，仍可查看記錄',canSend?'输入文字、链接，或拖入文件':'设备离线，仍可查看记录',canSend?'Write text, a link, or drop files':'Offline — saved history is available')+'" aria-label="'+t('文字或連結','文字或链接','Text or link')+'">'+esc(this.drafts.get(peer.userId)||'')+'</textarea><button id="ll-send-text" class="ll-send" '+(busy||!canSend||!this.drafts.get(peer.userId)?.trim()?'disabled':'')+'>'+icon('send')+t('傳送','发送','Send')+'</button></div></footer></section>';
@@ -608,7 +608,9 @@ window.orbitAPI.on('locallink-transfer-result',record=>{
 });
 window.orbitAPI.on('locallink-batch-progress',batch=>{
  const panel=window.LocalSendPanel,state=window.store.getState();
- panel.batches.set(batch.id,batch);
+ // Live counters describe the transfer; finished history reflects the rows still stored.
+ if(batch.finished===batch.total)panel.batches.delete(batch.id);
+ else panel.batches.set(batch.id,batch);
  if(panel.batches.size>128){
   for(const [id,item] of panel.batches)if(item.finished===item.total){panel.batches.delete(id);panel.expandedBatches.delete(id);break;}
  }
@@ -638,6 +640,10 @@ window.orbitAPI.on('locallink-history-changed',change=>{
   return;
  }
  window.LocalSendPanel.previews.clear();const state=window.store.getState();
+ if(change?.peerId){
+  window.LocalSendPanel.offsets.delete(change.peerId);
+  window.LocalSendPanel.batches.clear();
+ }
  const peer=state.friends.find(p=>p.userId===state.activeChatId);
  if(peer?.userId.startsWith('localsend:'))window.LocalSendPanel.render(peer,window.ChatPanel.container);
 });

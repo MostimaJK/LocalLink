@@ -161,8 +161,8 @@ select[data-ll-select][hidden] { display:none !important; }
 .ll-history-filters input[type=date] { flex:1 1 130px;width:130px; }
 .ll-history-row { flex-wrap:wrap; }
 .ll-history-date { display:grid;gap:6px;font-size:12px;color:var(--text-secondary); }
-.ll-history-date input { color-scheme:dark; }
-html[data-theme="light"] .ll-history-date input { color-scheme:light; }
+.ll-history-date input,.ll-delete-history-dates input { color-scheme:dark; }
+html[data-theme="light"] :is(.ll-history-date,.ll-delete-history-dates) input { color-scheme:light; }
 .ll-history-dialog .ll-load-more:disabled { opacity:.4;cursor:default; }
 
 /* Solid actions, shared selected device surface, and native keyboard switches. */
@@ -584,6 +584,15 @@ label:has(> input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile
   color:var(--text-primary);
 }
 .ll-device-actions button:focus-visible { outline:2px solid var(--accent-primary); outline-offset:2px; }
+#ll-delete-history h2 {margin:0 0 10px;overflow-wrap:anywhere;}
+#ll-delete-history form {display:grid;gap:10px;}
+#ll-delete-history .ll-settings-copy {margin:0 0 4px;}
+.ll-delete-history-dates:not([hidden]) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+.ll-delete-history-count {padding:10px 12px;border-radius:8px;background:var(--bg-base);color:var(--text-secondary);font-size:13px;}
+#ll-delete-history [role=alert]:empty {display:none;}
+#ll-delete-history .ll-device-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;}
+.ll-device-actions .ll-delete-history-confirm {background:#b82b3a;color:#fff;}
+.ll-delete-history-confirm:disabled {opacity:.5;}
 
 .ll-clipboard-settings {display:grid;gap:16px}
 .ll-clipboard-settings .ll-setting-row {min-height:44px;gap:16px}

@@ -521,7 +521,8 @@ test('real file conversation: manual discovery, text, batch, paste, folder and h
   const batchGap=await page.evaluate(()=>window.chatMaxGap);
   console.log('Receive phase including confirmation: '+batchElapsed+' ms; peak heartbeat interval: '+Math.round(batchGap)+' ms');
   await expect(page.locator('[data-show-batch]').first()).toBeVisible();
-  const finished=await page.evaluate(n=>[...window.LocalSendPanel.batches.values()].find(b=>b.total===n),batchSize);
+  const finishedId=await page.locator('[data-show-batch]').first().getAttribute('data-show-batch');
+  const finished=await page.evaluate(id=>window.orbitAPI.sendSync('locallink-batch-summary',id),finishedId);
   expect(finished.finished).toBe(batchSize);expect(finished.failed).toBe(0);
   expect(await app.evaluate(()=>globalThis.__llShown.length)).toBe(3);
   await page.evaluate(()=>window.setChatPhase('expand'));
@@ -545,7 +546,7 @@ test('real file conversation: manual discovery, text, batch, paste, folder and h
   await composer.press('Enter');
   await expect(page.locator('.ll-text-content').last()).toHaveText('scroll regression: following latest');
   await expect.poll(gapToLatest).toBeLessThan(3);
-  const summary=await page.evaluate(id=>window.orbitAPI.sendSync('locallink-batch-summary',id),finished.id);
+  const summary=await page.evaluate(id=>window.orbitAPI.sendSync('locallink-batch-summary',id),finishedId);
   expect(summary.finished).toBe(batchSize);
   const gap=await page.evaluate(()=>{window.setChatPhase('done');clearInterval(window.chatHeartbeat);return window.chatMaxGap;});
   console.log('Phase peak intervals (ms):',await page.evaluate(()=>window.chatPhases));
