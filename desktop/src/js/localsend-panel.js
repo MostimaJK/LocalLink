@@ -356,6 +356,12 @@ window.LocalSendPanel = {
   const stillActive=()=>window.store.getState().activeChatId===peer.userId&&host.isConnected;
   const run=async(channel,payload)=>{
    if(!stillActive()||this.busy.has(peer.userId))return;
+   // An explicit send near the end should follow the new card through its status changes.
+   if(!offset){
+    const current=host.querySelector('.ll-timeline');
+    const remaining=current.scrollHeight-current.clientHeight-current.scrollTop;
+    if(current.scrollTop>0&&remaining<=Math.min(180,current.clientHeight*.3))current.scrollTop=current.scrollHeight;
+   }
    this.busy.add(peer.userId);this.feedback.delete(peer.userId);this.skippedFolders.delete(peer.userId);this.render(peer,host);
    try{
     const result=await window.orbitAPI.invoke(channel,payload);
