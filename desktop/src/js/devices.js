@@ -217,16 +217,6 @@ window.LocalLinkDevices = {
     dialog.addEventListener('close',()=>window.LocalLinkSelect.close());
     dialog.showModal();
     if(peer.userId.startsWith('localsend:')){
-      const root=window.orbitAPI.dbGetSetting('search.folder','');
-      if(root && this.trust(peer.userId).paired){
-        const row=document.createElement('label'),rule=document.createElement('input');
-        rule.type='checkbox';const key='agent.sendRule.'+peer.userId;
-        rule.checked=window.orbitAPI.dbGetSetting(key,'')===root;
-        row.className='ll-setting-row ll-device-permission';
-        row.append(window.LocalSendPanel.text('允許 MCP 自動傳送此資料夾的檔案至此裝置','允许 MCP 自动发送此文件夹的文件到此设备','Allow automatic MCP sends from this folder to this device')+' · '+root,rule);
-        dialog.querySelector('#device-error').before(row);
-        permissionWrites.push(()=>window.orbitAPI.dbSetSetting(key,rule.checked && this.trust(peer.userId).paired ? root : ''));
-      }
       const grant=document.createElement('label'),check=document.createElement('input');
       grant.className='ll-setting-row ll-device-permission';
       check.type='checkbox';

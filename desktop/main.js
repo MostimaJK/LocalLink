@@ -704,6 +704,7 @@ app.whenReady().then(async () => {
   const isMac = process.platform === 'darwin';
   const iconPath = path.join(__dirname, 'src/icons/app', process.platform === 'win32' ? 'locallink.ico' : 'locallink.png');
   mainWindow = new BrowserWindow({
+    title: 'LocalLink',
     width: windowWidth,
     height: windowHeight,
     x: workArea.x + Math.floor((workArea.width - windowWidth) / 2),
@@ -1757,7 +1758,7 @@ app.whenReady().then(async () => {
           }else if(!batch.timer)batch.timer=setTimeout(notify,200);
         }
         localSendInstance = new LocalSend({
-          adapters:async()=>(await readAdapters()).adapters, routePreference:id=>globalDb.getSetting("route."+id,""),
+          adapters:async options=>(await readAdapters(options)).adapters, routePreference:id=>globalDb.getSetting("route."+id,""),
           discovery: process.env.LOCALLINK_TEST_NO_DISCOVERY !== '1',
           transaction:fn=>globalDb.db.transaction(fn)(),
           lookupReceipt:(peer,id)=>globalDb.transfers.receipt(peer,id),
@@ -2066,6 +2067,7 @@ app.whenReady().then(async () => {
       return {ok:true,records,emptyFolders,remaining:records.filter(r=>r.status!=='delivered').map(r=>({path:r.path,name:r.name,retryId:r.id}))};
     } catch (error) {
       if (controller.signal.aborted) return {cancelled:true,preparationCancelled:true};
+      if (error.cancelled) return {ok:false,cancelled:true,remaining:error.remaining};
       return {ok:false,error:error.message,statusCode:error.statusCode,remaining:error.remaining};
     } finally {
       for(const real of heldCachePaths){
@@ -2216,7 +2218,7 @@ app.whenReady().then(async () => {
       temporaryFile=dest;
       try { await file.writeFile(content); } finally { await file.close(); }
       return await sendPaths(request.peerId,[dest],null,request.text,()=>{temporaryFile=undefined;});
-    }catch(error){return {ok:false,error:error.message};}
+    }catch(error){return error.cancelled?{ok:false,cancelled:true}:{ok:false,error:error.message};}
     finally {
       if(writingPath)writingOutbox.delete(writingPath);
       if(temporaryFile)await fs.promises.unlink(temporaryFile).catch(error=>console.warn('Could not remove temporary content',error.message));
@@ -2351,11 +2353,6 @@ app.whenReady().then(async () => {
     const peer=eligiblePeers().find(p=>p.id===args.peerId);
     if(!peer)throw Error('Choose an online paired device');
     const file=await finder.validate(scope(args.path),args.path);
-    const auto=()=>!all() && Boolean(searchRoot()) && globalDb.getSetting('agent.sendRule.'+peer.id,'')===searchRoot();
-    if(!auto()){
-      const answer=await dialog.showMessageBox(mainWindow,{type:'question',message:'MCP · '+llText('傳送檔案？','发送文件？','Send file?'),detail:file.path+' → '+peer.alias+' ('+peer.id+')',buttons:[llText('取消','取消','Cancel'),llText('傳送','发送','Send')],cancelId:0,defaultId:0});
-      if(answer.response!==1)return {cancelled:true};
-    }
     if(!permitted()||!eligiblePeers().some(p=>p.id===peer.id))throw Error('Permission or peer changed');
     const checked=await finder.validate(scope(file.path),file.path);
     if(checked.path!==file.path||checked.modified!==file.modified||checked.size!==file.size)throw Error('File changed');

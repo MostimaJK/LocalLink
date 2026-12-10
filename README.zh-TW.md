@@ -4,7 +4,7 @@
 
 在同一個區域網路內，讓 Windows 與 Mac 互傳檔案、資料夾和文字。每台裝置都有獨立的對話與傳輸記錄。
 
-[下載最新版](https://github.com/MostimaJK/LocalLink/releases/latest) · [1.2.1 發行說明](docs/RELEASE-NOTES-1.2.1.md)
+[下載最新版](https://github.com/MostimaJK/LocalLink/releases/latest) · [1.2.2 發行說明](docs/RELEASE-NOTES-1.2.2.md)
 
 ![英文版接收檔案清單，提供開啟檔案與所在資料夾的操作](docs/screenshots/received-en.png)
 

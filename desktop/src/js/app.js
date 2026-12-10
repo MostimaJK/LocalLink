@@ -674,12 +674,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
     }
-    // Debug: show Konami sequence in title bar
-    if (window._konamiSeq && window._konamiSeq.length > 0) {
-      document.title = '[' + window._konamiSeq.join(' ') + '] Orbit Beta';
-    } else {
-      document.title = 'Orbit Beta';
-    }
   });
 
   // Midnight sleep reminder (12AM-5AM, dark/midnight themes only)

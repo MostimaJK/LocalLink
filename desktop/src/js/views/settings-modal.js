@@ -1654,6 +1654,7 @@ window.SettingsModal = {
         <section class="ll-settings-card"><div class="ll-settings-card-head">${t('本機檔案搜尋','本机文件搜索','Local file search')}</div><div class="ll-settings-card-body">
         <label class="ll-setting-row">${t('MCP 搜尋與傳送範圍','MCP 搜索与发送范围','MCP search and send scope')}<select id="ll-search-grant"><option value="off">${t('不允許','不允许','Off')}</option><option value="folder">${t('指定資料夾','指定文件夹','Selected folder')}</option><option value="all">${t('整台電腦','整台电脑','Entire computer')}</option></select></label>
         <div class="ll-setting-row ll-folder-choice"><span id="ll-search-root" class="selectable"></span><button id="ll-agent-folder">${t('選擇資料夾','选择文件夹','Choose folder')}</button></div>
+        <p class="ll-settings-copy">${t('MCP 可直接將此範圍內的檔案傳送到在線的已配對裝置，接收端依自己的設定處理。','MCP 可直接将此范围内的文件发送到在线的已配对设备，接收端按自己的设置处理。','MCP can send files in this scope directly to online paired devices. Each receiver applies its own acceptance settings.')}</p>
         </div></section>
         <section class="ll-settings-card"><div class="ll-settings-card-head">${t('用戶端設定','客户端配置','Client configuration')}</div><div class="ll-settings-card-body">
         <div class="ll-setting-row ll-mcp-config-line"><p class="ll-settings-copy">${t('將 JSON 設定貼到支援 stdio 的本機 MCP 用戶端。','将 JSON 配置粘贴到支持 stdio 的本机 MCP 客户端。','Paste the JSON configuration into a local MCP client that supports stdio.')}</p>

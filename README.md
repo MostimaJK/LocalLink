@@ -4,7 +4,7 @@
 
 Share files, folders and text between Windows and Mac computers on the same local network. Each device has its own conversation and transfer history.
 
-[Download the latest release](https://github.com/MostimaJK/LocalLink/releases/latest) · [What's new in 1.2.1](docs/RELEASE-NOTES-1.2.1.md)
+[Download the latest release](https://github.com/MostimaJK/LocalLink/releases/latest) · [What's new in 1.2.2](docs/RELEASE-NOTES-1.2.2.md)
 
 ![Received files with actions to open each file or its folder](docs/screenshots/received-en.png)
 
@@ -14,13 +14,13 @@ Choose a package from the [GitHub Releases page](https://github.com/MostimaJK/Lo
 
 | Computer | Package |
 | --- | --- |
-| Windows x64 | `LocalLink-Setup-1.2.1.exe` or `LocalLink-1.2.1-Portable.exe` |
-| Mac with Apple silicon | `LocalLink-1.2.1-arm64.dmg` |
-| Intel Mac | `LocalLink-1.2.1-x64.dmg` |
+| Windows x64 | `LocalLink-Setup-1.2.2.exe` or `LocalLink-1.2.2-Portable.exe` |
+| Mac with Apple silicon | `LocalLink-1.2.2-arm64.dmg` |
+| Intel Mac | `LocalLink-1.2.2-x64.dmg` |
 
 The release includes SHA256SUMS.txt for all four packages. Windows builds are unsigned. Mac builds use ad-hoc signatures and have not been notarized by Apple. On Mac, open the matching DMG and drag LocalLink to Applications.
 
-Folders transfer directly and retain their relative paths. If delivery confirmation is lost between two desktops running 1.0.8 or later, retry checks the receiver’s saved copy before uploading again. If nearby discovery is unavailable, open **Connect device** to copy the address and port for a manual connection. [Release notes](docs/RELEASE-NOTES-1.2.1.md)
+Folders transfer directly and retain their relative paths. If delivery confirmation is lost between two desktops running 1.0.8 or later, retry checks the receiver’s saved copy before uploading again. If nearby discovery is unavailable, open **Connect device** to copy the address and port for a manual connection. [Release notes](docs/RELEASE-NOTES-1.2.2.md)
 
 If a 1.0.7 Windows update downloads but does not restart, exit LocalLink completely and run the verified Setup in the update folder, or replace the old Portable executable with the new Portable package.
 
@@ -71,4 +71,4 @@ Desktop folder transfers and file batches have no fixed entry count. Incoming ba
 
 ## Licensing
 
-Based on Orbit, inspired by LocalSend; no official affiliation. Retained [MIT license](LICENSE), [dependency notices](desktop/THIRD-PARTY-NOTICES.txt) and [security policy](SECURITY.md). See the [1.2.1 release notes](docs/RELEASE-NOTES-1.2.1.md).
+Based on Orbit, inspired by LocalSend; no official affiliation. Retained [MIT license](LICENSE), [dependency notices](desktop/THIRD-PARTY-NOTICES.txt) and [security policy](SECURITY.md). See the [1.2.2 release notes](docs/RELEASE-NOTES-1.2.2.md).

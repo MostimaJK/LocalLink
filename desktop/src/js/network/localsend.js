@@ -339,8 +339,8 @@ class LocalSend {
   for(const [sid,s] of this.sessions)if([...s.files.values()].some(f=>f.task.id===id)){this.cancel(sid);return true;}
   return false;
  }
- async routes(id){
-  const routes=require('./routes').candidates(this.endpoints.get(id)?.values()||[],await this.opts.adapters?.()||[]);
+ async routes(id,options){
+  const routes=require('./routes').candidates(this.endpoints.get(id)?.values()||[],await this.opts.adapters?.(options)||[]);
   for(const r of routes){
    const test=this.routeTests.get([id,r.localAddress,r.peer.ip].join('/'));
    if(test&&Date.now()-test.time<300000)r.measured=test.bps;
@@ -350,7 +350,7 @@ class LocalSend {
  async reachable(id,override){
   const peer=this.peers.get(id);
   if(!peer)throw Error('Device is no longer nearby');
-  const routes=await this.routes(id), pref=override??this.opts.routePreference?.(id);
+  const routes=await this.routes(id,{wait:false}), pref=override??this.opts.routePreference?.(id);
   const route=pref?routes.find(r=>r.key===pref):routes[0];
   if(route){
    for(const r of pref?[route]:routes){
@@ -460,7 +460,7 @@ class LocalSend {
   const controller=new AbortController();this.outgoing.set(task.id,{peerId,controller});
   this.publish(task,'awaiting');
   try{const result=await this.request(peer,'locallink-message',{info:this.info(),text},null,{signal:controller.signal});if(result.received!==true)throw new Error('Message was not acknowledged');task.bytes=task.size;return this.publish(task,'delivered');}
-  catch(error){task.error=error.message;this.publish(task,controller.signal.aborted?'cancelled':'failed');throw error;}
+  catch(error){if(controller.signal.aborted)error.cancelled=true;task.error=error.message;this.publish(task,error.cancelled?'cancelled':'failed');throw error;}
   finally{this.outgoing.delete(task.id);}
  }
  async sendBatch(peerId,paths,options={}){
@@ -532,6 +532,7 @@ class LocalSend {
    }
    return tasks.map(t=>({...t}));
   }catch(error){
+   if(signal.aborted)error.cancelled=true;
    for(const task of tasks)if(!['delivered','failed'].includes(task.status)){task.error=signal.aborted?'Cancelled':error.message;this.publish(task,signal.aborted?'cancelled':'failed');}
    error.remaining=tasks.filter(t=>t.status!=='delivered').map(t=>({path:t.path,name:t.name,retryId:t.id}));
    if(prepared?.sessionId)await this.request(peer,'cancel?'+new URLSearchParams({sessionId:prepared.sessionId}),null,null,{timeout:3000}).catch(()=>{});

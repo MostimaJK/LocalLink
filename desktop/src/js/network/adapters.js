@@ -23,7 +23,7 @@ function normalizeAdapters(rows){
 }
 function createAdapterReader({platform=process.platform,run=execute,now=Date.now,interfaces=require("node:os").networkInterfaces}={}){
  let cached=null,inflight=null;
- return async()=>{
+ return async({wait=true}={})=>{
   if(platform==='darwin'){
    try {
     const adapters=Object.entries(interfaces()).flatMap(([name,addresses])=>{
@@ -35,8 +35,7 @@ function createAdapterReader({platform=process.platform,run=execute,now=Date.now
   }
   if(platform!=='win32')return {ok:false,reason:'unsupported',adapters:[]};
   if(cached&&now()-cached.checkedAt<5000)return cached;
-  if(inflight)return inflight;
-  inflight=(async()=>{
+  inflight??=(async()=>{
    try{
     const executable=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
     const {stdout}=await run(executable,['-NoLogo','-NoProfile','-NonInteractive','-Command',command],{windowsHide:true,timeout:10000,maxBuffer:1024*1024,encoding:'utf8'});
@@ -45,7 +44,7 @@ function createAdapterReader({platform=process.platform,run=execute,now=Date.now
    }catch{return {ok:false,reason:'unavailable',adapters:[]};}
    finally{inflight=null;}
   })();
-  return inflight;
+  return wait?inflight:cached??{adapters:[]};
  };
 }
 module.exports={normalizeAdapters,createAdapterReader};

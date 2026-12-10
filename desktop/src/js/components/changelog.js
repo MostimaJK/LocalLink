@@ -14,7 +14,12 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.2.1', 'Latest', [
+        versionBlock('1.2.2', 'Latest', [
+          ['MCP', ['Send permitted files directly to online paired devices. Receivers apply their own acceptance settings.']],
+          ['Transfers', ['Refresh Windows adapter details in the background. File cards have compact controls and cancellation notices clear after three seconds.']],
+          ['Windows', ['Keep the LocalLink title in the taskbar preview while using keyboard shortcuts.']]
+        ]) +
+        versionBlock('1.2.1', '', [
           ['Clipboard', ['Search local text and image history with a global shortcut. Share the clipboard with one paired device at a time.']],
           ['Transfers', ['Compact received files list with optional multi-selection and lower memory use during speed tests.']]
         ]) +

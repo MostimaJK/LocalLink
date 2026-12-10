@@ -12,4 +12,4 @@
 
 会话输入区的放大镜按文件名搜索，勾选结果后点击「确认发送」，发送至当前设备。在「设置 → Everything」选择搜索文件夹。Windows x64 优先通过随附的 voidtools ES 客户端访问本机正在运行的 Everything（先查询 1.5a 实例，再查询默认实例）。Windows x64 未检测到可查询的 Everything 实例时，首次搜索会启动随包提供的 Everything 1.5 Beta，在用户数据目录 search-index 中维护独立索引。索引尚未返回有效结果时使用目录扫描。每次最多展示 50 项，达到扫描预算时显示部分结果。接收设备无需安装 Everything。
 
-MCP 客户端可调用 `search_local_files`、`list_send_devices` 和 `send_local_file`。发送端须运行 LocalLink，同时开启 MCP 访问，并在「本机文件搜索」中允许相应范围。发送目标须在线且已配对。默认逐次确认；在设备详情中可授权从当前搜索目录向这台设备自动发送。更换搜索目录后原规则不适用于新目录。
+MCP 客户端可调用 `search_local_files`、`list_send_devices` 和 `send_local_file`。发送端须运行 LocalLink，同时开启 MCP 访问，并在「本机文件搜索」中允许相应范围。MCP 可将范围内的文件直接发送到在线且已配对的设备，发送端无需逐次确认。接收端按自己的接收设置决定是否弹出确认。

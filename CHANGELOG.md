@@ -1,5 +1,9 @@
 # LocalLink Changelog
 
+## v1.2.2 — Direct MCP sends and compact transfer cards
+
+Direct MCP sends to paired devices, faster Windows route selection, compact transfer controls and a corrected window title. [Release notes](docs/RELEASE-NOTES-1.2.2.md)
+
 ## v1.2.1 — Clipboard history and sharing
 
 Local clipboard history, screenshot previews and one-to-one clipboard sharing. [Release notes](docs/RELEASE-NOTES-1.2.1.md)

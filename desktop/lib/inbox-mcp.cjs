@@ -6,7 +6,7 @@ const setting=(key,fallback=false)=>JSON.parse(db.prepare('SELECT value FROM set
 const tools=[
  ['search_local_files','Search filenames within the configured local folder. Results include path, size and modified timestamp.',{query:'string'}],
  ['list_send_devices','List online paired devices for sending files',{}],
- ['send_local_file','Send one file from the authorized local folder to a paired device; LocalLink requests confirmation unless a matching rule exists.',{path:'string',peerId:'string'}],
+ ['send_local_file','Send one file within the configured scope to an online paired device without sender confirmation. The receiver applies its own acceptance settings.',{path:'string',peerId:'string'}],
  ['list_devices','List sources of shared inbox items',{}],
  ['list_received_items','List shared inbox items, newest first',{peerId:'string',after:'integer',before:'integer',kind:'string',offset:'integer'}],
  ['read_message','Read one shared incoming message',{id:'string'}],

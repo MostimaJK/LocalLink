@@ -2,6 +2,19 @@ const {test,expect}=require('@playwright/test');
 const {tmpUserDataDir,launchApp}=require('./helpers');
 const path=require('path');
 
+test('ordinary keys and shortcut sequences preserve the native LocalLink title',async()=>{
+ const {app,page}=await launchApp(tmpUserDataDir('window-title'),[],{keepBootState:true});
+ try{
+  await expect(page).toHaveTitle('LocalLink');
+  await page.keyboard.press('Space');
+  await expect(page).toHaveTitle('LocalLink');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(page).toHaveTitle('LocalLink');
+  expect(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getTitle())).toBe('LocalLink');
+ }finally{await app.close();}
+});
+
 test('rounded menus support keyboard, dismissal, short windows and modal close',async()=>{
  const {app,page}=await launchApp(tmpUserDataDir('chrome-menu'),[],{keepBootState:true});
  try {

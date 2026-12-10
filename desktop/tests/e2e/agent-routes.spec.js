@@ -1,5 +1,8 @@
 const {test,expect}=require('@playwright/test');
 const {tmpUserDataDir,launchApp}=require('./helpers');
+const {LocalSend}=require('../../src/js/network/localsend');
+const fs=require('node:fs'),path=require('node:path');
+const execFile=require('node:util').promisify(require('node:child_process').execFile);
 test('agent access and device route controls',async()=>{
  const {app,page}=await launchApp(tmpUserDataDir('agent-routes'));
  try{
@@ -46,22 +49,42 @@ test('route picker is styled before discovery completes and diagnostics show res
  }finally{await app.close();}
 });
 
-test('MCP client searches through the running app and refuses an unavailable destination',async()=>{
+test('MCP sends without a dialog only within its scope and to a paired device',async()=>{
+ const target=tmpUserDataDir('mcp-receiver');
+ const receiveDir=path.join(target,'received');
+ const receiver=new LocalSend({dataDir:target,receiveDir,alias:()=> 'MCP receiver',port:0,discovery:false,accept:async()=>true});
  const {app,page}=await launchApp(tmpUserDataDir('sender-search'));
  try{
+  await receiver.start();
+  await app.evaluate(({dialog})=>{
+   globalThis.mcpPrompts=0;
+   dialog.showMessageBox=async()=>{globalThis.mcpPrompts++;return {response:0};};
+  });
   const config=await page.evaluate(async root=>{
     for(const [key,value] of Object.entries({'agent.enabled':true,'agent.search':true,'search.folder':root}))window.orbitAPI.dbSetSetting(key,value);
     return (await window.orbitAPI.invoke('locallink-mcp-config')).mcpServers['locallink-inbox'];
-  },require('node:path').resolve(__dirname,'../../lib'));
-  function call(name,args){
+  },path.resolve(__dirname,'../../lib'));
+  async function call(name,args){
     const msg={jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}};
-    const output=require('node:child_process').execFileSync(process.execPath,config.args,{input:JSON.stringify(msg)+'\n',encoding:'utf8',timeout:18000});
-    return JSON.parse(output).result;
+    const output=execFile(process.execPath,config.args,{encoding:'utf8',timeout:18000});
+    output.child.stdin.end(JSON.stringify(msg)+'\n');
+    return JSON.parse((await output).stdout).result;
   }
-  const files=JSON.parse(call('search_local_files',{query:'inbox-mcp'}).content[0].text).results;
-  expect(files.some(f=>f.name==='inbox-mcp.cjs')).toBe(true);
-  expect(call('send_local_file',{path:files[0].path,peerId:'offline-test'}).isError).toBe(true);
+  const files=JSON.parse((await call('search_local_files',{query:'inbox-mcp'})).content[0].text).results;
+  const file=files.find(f=>f.name==='inbox-mcp.cjs');
+  expect(file).toBeTruthy();
+  expect((await call('send_local_file',{path:file.path,peerId:'offline-test'})).isError).toBe(true);
+  const peerId=await page.evaluate(async address=>(await window.orbitAPI.invoke('locallink-discover',address)).peer.id,'127.0.0.1:'+receiver.port);
+  const send=source=>call('send_local_file',{path:source,peerId});
+  expect((await send(file.path)).isError).toBe(true);
+  await page.evaluate(id=>window.orbitAPI.dbSetSetting('locallink.trust.'+id,{paired:true}),peerId);
+  expect((await send(__filename)).isError).toBe(true);
+  const result=JSON.parse((await send(file.path)).content[0].text);
+  expect(result.ok).toBe(true);
+  expect(fs.readFileSync(path.join(receiveDir,file.name))).toEqual(fs.readFileSync(file.path));
+  expect(await app.evaluate(()=>globalThis.mcpPrompts)).toBe(0);
   await page.evaluate(()=>window.orbitAPI.dbSetSetting('agent.search',false));
-  expect(call('search_local_files',{query:'inbox'}).isError).toBe(true);
- }finally{await app.close();}
+  expect((await send(file.path)).isError).toBe(true);
+  expect((await call('search_local_files',{query:'inbox'})).isError).toBe(true);
+ }finally{receiver.stop();await app.close();}
 });
