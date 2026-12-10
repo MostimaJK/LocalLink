@@ -66,8 +66,10 @@ window.LocalSendPanel = {
    const timeline=window.ChatPanel.container?.querySelector('.ll-timeline');
    if(window.store.getState().activeChatId!==peerId||timeline?.dataset.peerId!==peerId)return;
    const notice=window.ChatPanel.container.querySelector('#localsend-feedback');
+   const atEnd=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<=3;
    notice.textContent=entry?.message||'';
    notice.classList.toggle('ll-feedback-neutral',Boolean(entry?.temporary));
+   if(atEnd)timeline.scrollTop=timeline.scrollHeight;
   };
   update(entry);
   if(temporary)setTimeout(()=>{
@@ -356,12 +358,6 @@ window.LocalSendPanel = {
   const stillActive=()=>window.store.getState().activeChatId===peer.userId&&host.isConnected;
   const run=async(channel,payload)=>{
    if(!stillActive()||this.busy.has(peer.userId))return;
-   // An explicit send near the end should follow the new card through its status changes.
-   if(!offset){
-    const current=host.querySelector('.ll-timeline');
-    const remaining=current.scrollHeight-current.clientHeight-current.scrollTop;
-    if(current.scrollTop>0&&remaining<=Math.min(180,current.clientHeight*.3))current.scrollTop=current.scrollHeight;
-   }
    this.busy.add(peer.userId);this.feedback.delete(peer.userId);this.skippedFolders.delete(peer.userId);this.render(peer,host);
    try{
     const result=await window.orbitAPI.invoke(channel,payload);
