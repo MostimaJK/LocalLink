@@ -4,7 +4,7 @@ import iconScript from '../../../desktop/node_modules/lucide/dist/umd/lucide.min
 import { controlWindow, type ShellBootstrap, type WindowAction } from './bridge'
 import { installOriginalStyles, originalBody } from './original'
 
-const props = defineProps<{ bootstrap: ShellBootstrap; loading?: boolean; showReceipts?: boolean }>()
+const props = defineProps<{ bootstrap: ShellBootstrap; loading?: boolean; showReceipts?: boolean; sidebarCollapsed?: boolean }>()
 const emit = defineEmits<{ windowError: [error: unknown] }>()
 const ready = ref(false)
 const frame = ref<HTMLElement>()
@@ -57,6 +57,7 @@ watchPostEffect(() => {
   if (skeleton) skeleton.hidden = !props.loading
   const receipts = frame.value?.querySelector<HTMLElement>('#ll-receipts')
   if (receipts) receipts.hidden = !props.showReceipts
+  frame.value?.querySelector('#app-layout')?.classList.toggle('sidebar-collapsed', Boolean(props.sidebarCollapsed))
   root.classList.toggle('sk-loading', Boolean(props.loading))
 })
 
@@ -97,6 +98,10 @@ onUnmounted(() => {
 <style scoped>
 .locallink-original-frame {
   display: contents;
+}
+.locallink-original-frame :deep(#middle-sidebar-container) {
+  flex: 1;
+  min-height: 0;
 }
 .locallink-original-frame :deep(#app-skeleton[hidden]) {
   display: none;

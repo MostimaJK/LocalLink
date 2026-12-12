@@ -82,13 +82,15 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
         let receiver_info = receiver.announcement();
         let imported = receiver.profile_loaded();
         let receive_dir = receiver.directory();
+        let peers = handle.state::<peers::Peers>().snapshot(&receiver)?;
+        let devices = receiver.device_directory(&peers)?;
         let mut snapshot = json!({
             "alias": receiver_info["alias"], "port": receiver_info["port"], "receiveDir": dunce::simplified(&receive_dir),
             "warning": handle.state::<discovery::Discovery>().warning().unwrap_or_default(),
             "profileImported": imported, "restartRequired": !imported && data.join(profile::PROFILE).is_dir(),
             "share": share.map(|room| room.snapshot()), "shareTls": browser_share::tls_configured(),
             "shareAddresses": browser_share::addresses(), "offers": offers, "transfers": records, "jobs": jobs,
-            "peers": handle.state::<peers::Peers>().snapshot(&receiver)?,
+            "peers": peers, "devices": devices,
         });
         with_search(&handle, |search| {
             search.add_to_snapshot(&mut snapshot);
@@ -171,8 +173,24 @@ async fn discover(app: AppHandle, address: String) -> Result<Value, String> {
         .await
         .map_err(|error| error.to_string())??;
     let peer = registration::discover(&identity, endpoint, info).await?;
-    app.state::<peers::Peers>().observe(peer, true).ok_or("Not a compatible nearby device")?;
-    snapshot(app).await
+    let id = app.state::<peers::Peers>().observe(peer, true).ok_or("Not a compatible nearby device")?;
+    let mut view = snapshot(app).await?;
+    view["discoveredPeerId"] = json!(id);
+    Ok(view)
+}
+
+#[tauri::command]
+async fn edit_device(app: AppHandle, peer_id: String, patch: Value) -> Result<Value, String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.edit_device(&peer_id, patch))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn search_device_files(app: AppHandle, query: String) -> Result<Vec<String>, String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.search_device_files(&query))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -653,7 +671,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

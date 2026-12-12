@@ -110,6 +110,7 @@ impl Peers {
             Ok(json!({
                 "userId": id, "username": peer.info.alias, "ip": peer.ip, "transport": "localsend",
                 "status": "online", "usertag": "LocalSend", "manualEndpoint": manual,
+                "nearby": peer.seen.elapsed() < ROUTE_LIFETIME,
                 "lastSeen": now.saturating_sub(peer.seen.elapsed()).as_millis() as u64,
                 "deviceType": peer.info.device_type, "deviceModel": peer.info.device_model,
                 "localLinkClient": local_link, "trust": receiver.trust(&id)?,

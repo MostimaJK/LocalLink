@@ -207,6 +207,18 @@ impl Receiver {
         Ok(Listener { handle, stop: Some(stop), cancel })
     }
 
+    pub fn device_directory(&self, active: &[Value]) -> Result<Vec<Value>, String> {
+        self.store.device_directory(active)
+    }
+
+    pub fn edit_device(&self, id: &str, patch: Value) -> Result<Value, String> {
+        self.store.edit_device(id, patch)
+    }
+
+    pub fn search_device_files(&self, query: &str) -> Result<Vec<String>, String> {
+        self.store.search_device_files(query)
+    }
+
     pub fn shell_preferences(&self) -> Result<Value, String> {
         self.store.shell_preferences()
     }

@@ -1,10 +1,28 @@
 export interface SearchResult { name: string; path: string; kind: 'file' | 'folder' }
 export interface HistoryCounts { total: number; incoming: number; outgoing: number }
+export interface DeviceMetadata {
+  alias?: string | null
+  type?: string | null
+  favorite?: boolean
+}
+
+export interface DeviceEntry {
+  userId: string
+  username: string
+  ip: string
+  deviceType?: string | null
+  nearby?: boolean
+  localLinkClient: boolean
+  trust: { paired?: boolean; autoReceive?: boolean }
+  metadata?: DeviceMetadata
+}
+
 export interface BrowserShare {
   roomId: string
   url: string | null
   code: string | null
   pairedCount: number
+  members?: { number: number; platform: string }[]
   messages: { id: string; sender: number; text: string }[]
 }
 
@@ -24,7 +42,9 @@ export interface PreviewSnapshot {
   share: BrowserShare | null
   profileImported: boolean
   restartRequired: boolean
-  peers: { userId: string; username: string; ip: string; localLinkClient: boolean; trust: { paired?: boolean; autoReceive?: boolean } }[]
+  peers: DeviceEntry[]
+  devices?: DeviceEntry[]
+  discoveredPeerId?: string
   offers: { id: string; kind: 'pair' | 'receive'; fingerprint?: string; alias: string; files: { name: string; size: number }[] }[]
   transfers: { id: string; name: string; bytes?: number; size?: number; direction: string; status: string; legacy?: boolean; text?: string; error?: string }[]
   jobs: { id: string; state: string; error?: string }[]
@@ -49,6 +69,8 @@ export interface PreviewDesktop {
   snapshot(): Promise<PreviewSnapshot>
   rediscover(): Promise<PreviewSnapshot>
   discover(address: string): Promise<PreviewSnapshot>
+  editDevice(peerId: string, patch: { alias?: string; deviceType?: string; favorite?: boolean }): Promise<DeviceMetadata>
+  searchDeviceFiles(query: string): Promise<string[]>
   pickFolder(): Promise<string[]>
   pickFiles(): Promise<string[]>
   sendText(peerId: string, text: string): Promise<string>
@@ -88,6 +110,8 @@ export const desktop: PreviewDesktop = {
   snapshot: () => invoke('snapshot'),
   rediscover: () => invoke('rediscover'),
   discover: address => invoke('discover', { address }),
+  editDevice: (peerId, patch) => invoke('edit_device', { peerId, patch }),
+  searchDeviceFiles: query => invoke('search_device_files', { query }),
   pickFolder: () => invoke('pick_folder'),
   pickFiles: () => invoke('pick_files'),
   sendText: (peerId, text) => invoke('send_text', { peerId, text }),

@@ -32,11 +32,16 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
     let original = Connection::open(source.join("orbit.db")).unwrap();
     original.execute_batch(
         "PRAGMA journal_mode=WAL;
-         CREATE TABLE users(username TEXT);
+         CREATE TABLE users(userId TEXT PRIMARY KEY, username TEXT);
+         CREATE TABLE friends(userId TEXT PRIMARY KEY, username TEXT);
          CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);
          CREATE TABLE locallink_transfers(
              id TEXT PRIMARY KEY, peerId TEXT, startedAt INTEGER, name TEXT, status TEXT, direction TEXT, payload TEXT);
-         INSERT INTO users VALUES ('原版昵称');
+         INSERT INTO users VALUES ('user', '原版昵称');
+         INSERT INTO friends VALUES ('localsend:fixture', '已知设备'), ('localsend:other', '其他账号的设备');
+         INSERT INTO settings VALUES ('lastActiveUserId', '\"user\"');
+         INSERT INTO settings VALUES ('userChatIds', '{\"user\":[\"localsend:fixture\"]}');
+         INSERT INTO settings VALUES ('locallink.device.user.localsend:fixture', '{\"alias\":\"旧备注\",\"favorite\":true,\"type\":\"laptop\"}');
          INSERT INTO settings VALUES ('settings', '{\"theme\":\"light\",\"newUI\":true}');
          INSERT INTO settings VALUES ('locallink.language', '\"zh-Hans\"');
          INSERT INTO settings VALUES ('locallink.trust.localsend:fixture', '{\"paired\":true,\"autoReceive\":true}');
@@ -56,6 +61,22 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
     assert!(store.save_shell_preference("locallink.trust.localsend:fixture", json!({})).is_err());
     store.save_shell_preference("settings", json!({ "theme": "dark", "newUI": false })).unwrap();
     assert_eq!(store.trust_for(PEER).unwrap()["autoReceive"], true);
+    let older = store.device_directory(&[]).unwrap();
+    assert_eq!(older.len(), 1);
+    assert_eq!(older[0]["nearby"], false);
+    assert_eq!(older[0]["metadata"]["alias"], "旧备注");
+    assert_eq!(older[0]["metadata"]["favorite"], true);
+    assert_eq!(older[0]["metadata"]["type"], "laptop");
+    assert_eq!(store.search_device_files("接收").unwrap(), [PEER]);
+    assert!(store.edit_device(PEER, json!({ "alias": "invalid\n" })).is_err());
+    assert!(store.edit_device(PEER, json!({ "trust": { "paired": false } })).is_err());
+    let live = store.device_directory(&[json!({
+        "userId": PEER, "username": "当前广播名", "nearby": true, "ip": "192.168.1.10",
+        "deviceType": "desktop", "localLinkClient": true,
+    })]).unwrap();
+    assert_eq!(live[0]["nearby"], true);
+    assert_eq!(live[0]["metadata"]["alias"], "旧备注");
+    store.edit_device(PEER, json!({ "alias": "新备注", "favorite": false })).unwrap();
     assert!(store.history().unwrap().iter().any(|row| {
         row["id"] == "interrupted" && row["legacy"] == true && row["status"] == "failed"
     }));
@@ -74,6 +95,13 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
 
     let reopened = Store::open(&database).unwrap();
     assert_eq!(reopened.shell_preferences().unwrap()["settings"]["theme"], "dark");
+    let known = reopened.device_directory(&[]).unwrap();
+    assert_eq!(known[0]["username"], "当前广播名");
+    assert_eq!(known[0]["metadata"]["alias"], "新备注");
+    assert_eq!(known[0]["metadata"]["favorite"], false);
+    assert_eq!(known[0]["nearby"], false);
+    assert_eq!(known[0]["ip"], "");
+    assert_eq!(known[0]["trust"]["paired"], true);
     let original_settings: String = original.query_row("SELECT value FROM settings WHERE key = 'settings'", [], |row| row.get(0)).unwrap();
     assert!(original_settings.contains("\"light\""));
     assert_eq!(reopened.device_history(json!({ "peerId": PEER })).unwrap()["total"], 1);

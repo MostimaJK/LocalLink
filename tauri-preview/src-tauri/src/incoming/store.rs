@@ -1,3 +1,4 @@
+mod devices;
 mod history;
 mod preferences;
 #[cfg(test)]
@@ -31,7 +32,9 @@ impl Store {
                  PRIMARY KEY(peer_id, receipt_id));
              CREATE TABLE IF NOT EXISTS peer_trust (peer_id TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS profile_import (id INTEGER PRIMARY KEY CHECK(id=1));
-             CREATE TABLE IF NOT EXISTS tauri_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS tauri_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS known_devices (peer_id TEXT PRIMARY KEY, reported TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}');
+             CREATE TABLE IF NOT EXISTS device_profile_import (id INTEGER PRIMARY KEY CHECK(id=1));",
         ).map_err(error)?;
         let imported_path = database.with_file_name(crate::profile::PROFILE).join("orbit.db");
         let imported = if imported_path.is_file() {
@@ -41,6 +44,7 @@ impl Store {
         };
         let mut store = Self { current: Mutex::new(connection), imported };
         store.import_history()?;
+        store.import_device_directory()?;
         Ok(store)
     }
 
