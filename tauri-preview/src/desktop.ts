@@ -8,7 +8,7 @@ export interface BrowserShare {
   messages: { id: string; sender: number; text: string }[]
 }
 
-import { invoke } from '@tauri-apps/api/core'
+import { invoke as invokeTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
 export interface PreviewSnapshot {
@@ -56,6 +56,14 @@ export interface PreviewDesktop {
   onFilesDropped(callback: (paths: string[]) => void): Promise<() => void>
 }
 
+type ElectronPreview = {
+  previewCall<T>(command: string, args?: Record<string, unknown>): Promise<T>
+  onFilesDropped(callback: (paths: string[]) => void): () => void
+}
+const electron = (window as Window & { orbitAPI?: ElectronPreview }).orbitAPI
+const invoke = <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
+  electron?.previewCall ? electron.previewCall<T>(command, args) : invokeTauri<T>(command, args)
+
 export const desktop: PreviewDesktop = {
   startShare: (address, allowHttp, multiple) => invoke('start_share', { address, allowHttp, multiple }),
   stopShare: () => invoke('stop_share'),
@@ -80,5 +88,7 @@ export const desktop: PreviewDesktop = {
   decide: (id, accept) => invoke('decide', { id, accept }),
   retry: id => invoke('retry', { id }),
   cancel: id => invoke('cancel', { id }),
-  onFilesDropped: callback => listen<string[]>('preview-files-dropped', event => callback(event.payload)),
+  onFilesDropped: async callback => electron?.previewCall
+    ? electron.onFilesDropped(callback)
+    : listen<string[]>('preview-files-dropped', event => callback(event.payload)),
 }

@@ -295,7 +295,7 @@ async function dispatch(method, args) {
     case 'search': {
       if (typeof args.query !== 'string') throw new Error('Enter a filename');
       searchResults.clear();
-      const backend = useIndex && fs.existsSync(es) ? { command: es, engine } : null;
+      const backend = process.platform === 'win32' && useIndex && fs.existsSync(es) ? { command: es, engine } : null;
       const search = await finder.search(searchFolder, args.query, backend);
       searchResults = new Set(search.results.map(result => result.path));
       return search;

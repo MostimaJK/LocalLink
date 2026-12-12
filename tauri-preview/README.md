@@ -22,6 +22,10 @@ Open the resulting EXE directly. The smoke script starts the packaged WebView an
 
 The package script writes the EXE size, SHA-256 and estimated unpacked runtime size. Staged source files and dependency sizes are recorded in `.build/components.json`. Install WebView2 separately on Windows systems that do not already have the runtime.
 
+## Shared renderer in Electron
+
+Install the existing desktop Electron dependencies and the preview dependencies, then build the Vue renderer with npm. Run `node tauri-preview/scripts/smoke-electron.cjs` from the repository root to verify the renderer and worker on the current platform. An isolated Electron preview profile is used. The normal desktop entry point and release configuration stay separate.
+
 ## Release gates
 
 Build and test this migration locally until the full feature, data and compatibility gates pass. Before offering it in Releases, complete the original interface migration, the remaining platform integration and coverage of all imported data, migrate the remaining Node worker responsibilities into Rust, and validate portable update recovery. Test real Windows ↔ macOS Electron and Windows ↔ LocalSend peers, with an existing 1.2.3 Windows binary included in updater selection checks. Only publish after the final EXE meets the 82,049,836-byte limit and passes those checks.
