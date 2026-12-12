@@ -6,7 +6,6 @@ const { hostname, networkInterfaces } = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { DatabaseSync } = require('node:sqlite');
-const { checkUpdate, downloadUpdate } = require('./portable-update.cjs');
 
 const fs = require('node:fs');
 const { captureProfile, openImported, transferRecords, importedName, identifyProfile } = require('./profile.cjs');
@@ -73,9 +72,6 @@ const offers = new Map();
 const transfers = new Map();
 const jobs = new Map();
 let importing = false;
-let updateCandidate;
-let stagedUpdate;
-let updateDownload;
 let applying = false;
 const configured = {
   dataDir: imported && fs.existsSync(path.join(imported.profile, 'locallink-tls.json')) ? imported.profile : dataDir,
@@ -168,15 +164,7 @@ function snapshot() {
     alias: configured.alias(), port: transport.port, receiveDir,
     warning: transport.discoveryError || networkNotice,
     ...search?.snapshot(),
-    update: {
-      checked: updateCandidate !== undefined,
-      version: updateCandidate?.version,
-      size: updateCandidate?.size,
-      downloaded: updateDownload?.bytes,
-      downloading: updateDownload?.active === true,
-      ready: Boolean(stagedUpdate),
-      error: updateDownload?.error,
-    },
+    update: { checked: false, downloading: false, ready: false },
     shareTls: usesTLS(),
     shareAddresses: shareAddresses(),
     share: browserShare && !browserShare.closed ? browserShare.snapshot() : null,
@@ -268,56 +256,14 @@ async function dispatch(method, args) {
   await started;
   switch (method) {
     case 'snapshot': return snapshot();
-    case 'check_update': {
-      if (applying || updateDownload?.active) throw new Error('An update is already in progress');
-      const candidate = await checkUpdate(args.current);
-      if (candidate?.version !== stagedUpdate?.version && stagedUpdate) {
-        await fs.promises.unlink(stagedUpdate.file).catch(() => {});
-        stagedUpdate = undefined;
-      }
-      updateCandidate = candidate;
-      updateDownload = undefined;
-      return snapshot();
-    }
-    case 'download_update': {
-      if (!updateCandidate || updateDownload?.active || applying || stagedUpdate) throw new Error('No new update is ready to download');
-      const pending = { bytes: 0, active: true };
-      updateDownload = pending;
-      downloadUpdate(updateCandidate, dataDir, bytes => { pending.bytes = bytes; }).then(
-        update => { stagedUpdate = update; pending.active = false; },
-        error => { pending.error = error.message; pending.active = false; },
-      );
-      return null;
-    }
-    case 'apply_update': {
-      if (!stagedUpdate) throw new Error('Download and verify a Tauri update first');
+    case 'begin_update': {
       if (process.platform !== 'win32' || applying || importing || importIsBusy()) {
         throw new Error('Finish active transfers and browser sharing before updating');
       }
       applying = true;
-      try {
-        const updater = require(path.join(desktopAssets, 'lib/update-restart.js'));
-        const job = await updater.prepare({
-          ...stagedUpdate, target: args.target, userData: dataDir, portable: true, pid: args.pid,
-        });
-        await updater.start(job);
-        await fs.promises.unlink(stagedUpdate.file).catch(() => {});
-        return { id: job.id };
-      } catch (error) {
-        applying = false;
-        throw error;
-      }
-    }
-    case 'update_ready': {
-      if (typeof args.id !== 'string' || !/^[a-f0-9-]{36}$/.test(args.id)) return null;
-      const job = path.join(dataDir, 'locallink-updates', args.id);
-      const config = JSON.parse(await fs.promises.readFile(path.join(job, 'config.json'), 'utf8'));
-      if (config.id === args.id && config.version === args.current && config.portable === true &&
-          path.resolve(config.target).toLowerCase() === path.resolve(args.target).toLowerCase()) {
-        await fs.promises.writeFile(path.join(job, 'app-ready'), '1');
-      }
       return null;
     }
+    case 'end_update': applying = false; return null;
     case 'device_history': return deviceHistory(args);
     case 'begin_profile_import': beginImport(); return null;
     case 'verify_profile_certificate': {

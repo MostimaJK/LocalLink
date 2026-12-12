@@ -43,14 +43,18 @@ test('preview worker transfers in both directions with the existing transport', 
   const exit = once(child, 'exit');
   const replies = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let sequence = 0;
-  async function request(method, args) {
+  async function request(method, args, expectedError) {
     const id = ++sequence;
     child.stdin.write(JSON.stringify({ id, method, args }) + '\n');
     const reply = await replies.next();
     assert.equal(reply.done, false, 'worker exited before answering');
     const response = JSON.parse(reply.value);
     assert.equal(response.id, id);
-    assert.equal(response.error, undefined, response.error);
+    if (expectedError) {
+      assert.match(response.error, expectedError);
+    } else {
+      assert.equal(response.error, undefined, response.error);
+    }
     return response.value;
   }
   try {
@@ -76,6 +80,7 @@ test('preview worker transfers in both directions with the existing transport', 
     const incoming = transport.send(previewPeer.id, reply);
     incoming.catch(() => {});
     const offer = await until(async () => (await request('snapshot')).offers[0]);
+    if (process.platform === 'win32') await request('begin_update', {}, /Finish active transfers/);
     await request('decide', { id: offer.id, accept: true });
     await incoming;
     assert.deepEqual(await fs.readFile(path.join(state.receiveDir, 'from-electron.bin')), returning);
@@ -139,7 +144,13 @@ test('preview worker transfers in both directions with the existing transport', 
     });
     assert.equal(uploaded.status, 201);
     assert.deepEqual(await fs.readFile(path.join(state.receiveDir, 'phone.bin')), phoneBytes);
+    if (process.platform === 'win32') await request('begin_update', {}, /Finish active transfers and browser sharing/);
     assert.equal((await request('stop_share')).share, null);
+    if (process.platform === 'win32') {
+      await request('begin_update');
+      await request('send', { peerId: existingPeerId, files: [{ path: source, name: 'while-updating.bin' }] }, /Wait for the current operation/);
+      await request('end_update');
+    }
 
     await request('search_folder', { path: state.receiveDir });
     await request('search_index', { enabled: false });

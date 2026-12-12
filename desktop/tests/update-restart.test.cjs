@@ -2,6 +2,17 @@ const fs=require('fs'),path=require('path'),os=require('os'),assert=require('ass
 const updater=require('../lib/update-restart');
 const ps=path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function readOutcome(file,timeout){
+ const deadline=Date.now()+timeout;
+ for(;;){
+  try{return JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));}
+  catch(error){
+   // PowerShell can create the file before it finishes writing and releasing it.
+   if(Date.now()>=deadline || (!(error instanceof SyntaxError) && !['ENOENT','EBUSY'].includes(error.code)))throw error;
+  }
+  await sleep(100);
+ }
+}
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ll-updater-'));
  const compile=path.join(root,'compile.ps1'),fixture=path.join(root,'fixture.exe');
@@ -37,8 +48,7 @@ class Fixture { public static void Main(string[] args) {
    for(let i=0;i<100&&!fs.existsSync(path.join(job.job,'helper-ready'));i++)await sleep(100);
    assert.ok(fs.existsSync(path.join(job.job,'helper-ready')));assert.equal(await updater.hashFile(target),oldHash);
    parent.kill();
-   for(let i=0;i<200&&!fs.existsSync(path.join(job.job,'result.json'));i++)await sleep(100);
-   const result=JSON.parse(fs.readFileSync(path.join(job.job,'result.json'),'utf8').replace(/^\uFEFF/,''));
+   const result=await readOutcome(path.join(job.job,'result.json'),20000);
    assert.equal(result.status,rollback?'rolled-back':'updated',JSON.stringify(result));
    assert.equal(await updater.hashFile(target),rollback?oldHash:sha256);
   }finally{parent.kill();child?.kill();}
@@ -47,7 +57,7 @@ class Fixture { public static void Main(string[] args) {
  const nsisDir=path.resolve(__dirname,'../dist/build-tools/nsis-bundle/windows');
  const makensis=path.join(nsisDir,'makensis.exe');
  if(fs.existsSync(makensis)){
-  const installDir=path.join(root,'Setup �yԇ'),profile=path.join(root,'Setup profile');
+  const installDir=path.join(root,'Setup �yԇ'),profile=path.join(root,'Setup profile');
   fs.mkdirSync(installDir);fs.mkdirSync(profile);
   const installed=path.join(installDir,'LocalLink.exe');
   fs.writeFileSync(installed,'previous build');
@@ -68,8 +78,7 @@ class Fixture { public static void Main(string[] args) {
   })().catch(e=>{console.error(e);process.exitCode=1});`);
   const jobPath=execFileSync(process.execPath,[launcher,require.resolve('../lib/update-restart'),installer,installed,profile],{windowsHide:true,encoding:'utf8',timeout:90000});
   const resultFile=path.join(jobPath,'result.json');
-  for(let i=0;i<300&&!fs.existsSync(resultFile);i++)await sleep(100);
-  const result=JSON.parse(fs.readFileSync(resultFile,'utf8').replace(/^\uFEFF/,''));
+  const result=await readOutcome(resultFile,30000);
   assert.equal(result.status,'updated',JSON.stringify(result));
   assert.equal(await updater.hashFile(installed),await updater.hashFile(fixture));
   console.log('PASS: ordinary parent exits; real user-scope NSIS Setup installs in place and the restarted fixture acknowledges the update');

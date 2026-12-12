@@ -6,6 +6,7 @@ mod profile;
 mod search;
 mod search_state;
 mod selection;
+mod update;
 mod worker;
 
 use serde_json::{json, Value};
@@ -19,6 +20,9 @@ struct SelectedFiles(Mutex<HashSet<PathBuf>>);
 
 struct NativeSearch(Mutex<Result<search_state::LocalSearch, String>>);
 
+#[derive(Default)]
+struct NativeUpdate(Mutex<update::Status>);
+
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
     let mut snapshot = call(app.clone(), "snapshot", Value::Null).await?;
@@ -26,6 +30,7 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
     let snapshot = tauri::async_runtime::spawn_blocking(move || {
         with_search(&handle, |search| {
             search.add_to_snapshot(&mut snapshot);
+            snapshot["update"] = with_update(&handle, |status| Ok(status.snapshot()))?;
             Ok(snapshot)
         })
     })
@@ -36,9 +41,11 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
         let update_id = std::env::args().find_map(|argument| argument.strip_prefix("--locallink-update-id=").map(str::to_owned));
         if let Some(id) = update_id {
             let target = std::env::current_exe().map_err(|error| error.to_string())?;
-            call(app.clone(), "update_ready", json!({
-                "id": id, "target": target, "current": app.package_info().version.to_string()
-            })).await?;
+            let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+            let current = app.package_info().version.to_string();
+            tauri::async_runtime::spawn_blocking(move || update::acknowledge(&id, &current, &target, &data))
+                .await
+                .map_err(|error| error.to_string())??;
         }
         ACKNOWLEDGED.store(true, Ordering::Release);
     }
@@ -182,23 +189,109 @@ fn with_search<T>(app: &AppHandle, run: impl FnOnce(&mut search_state::LocalSear
     run(state.as_mut().map_err(|error| error.clone())?)
 }
 
-#[tauri::command]
-async fn check_update(app: AppHandle) -> Result<Value, String> {
-    let current = app.package_info().version.to_string();
-    call(app, "check_update", json!({ "current": current })).await
+fn with_update<T>(app: &AppHandle, run: impl FnOnce(&mut update::Status) -> Result<T, String>) -> Result<T, String> {
+    let state = app.state::<NativeUpdate>();
+    let mut state = state.0.lock().map_err(|error| error.to_string())?;
+    run(&mut state)
 }
 
 #[tauri::command]
-async fn download_update(app: AppHandle) -> Result<Value, String> {
-    call(app, "download_update", Value::Null).await
+async fn check_update(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        with_update(&app, |status| {
+            if status.checking || status.downloading || status.applying {
+                return Err("An update is already in progress".to_owned());
+            }
+            status.checking = true;
+            Ok(())
+        })?;
+        let result = update::check(&app.package_info().version.to_string());
+        with_update(&app, |status| {
+            status.checking = false;
+            let candidate = result?;
+            if candidate != status.candidate {
+                status.staged = None;
+                status.downloaded = 0;
+            }
+            status.candidate = candidate;
+            status.checked = true;
+            status.error = None;
+            Ok(())
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn download_update(app: AppHandle) -> Result<(), String> {
+    let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+    let candidate = with_update(&app, |status| {
+        if status.checking || status.downloading || status.applying || status.staged.is_some() {
+            return Err("An update is already in progress".to_owned());
+        }
+        let candidate = status.candidate.clone().ok_or("No new update is ready to download")?;
+        status.downloading = true;
+        status.downloaded = 0;
+        status.error = None;
+        Ok(candidate)
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = update::download(&candidate, &data, |bytes| {
+            let _ = with_update(&app, |status| {
+                status.downloaded = bytes;
+                Ok(())
+            });
+        });
+        let _ = with_update(&app, |status| {
+            status.downloading = false;
+            match result {
+                Ok(staged) => status.staged = Some(staged),
+                Err(error) => status.error = Some(error),
+            }
+            Ok(())
+        });
+    });
+    Ok(())
 }
 
 #[tauri::command]
 async fn apply_update(app: AppHandle) -> Result<Value, String> {
+    let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
     let target = std::env::current_exe().map_err(|error| error.to_string())?;
-    let result = call(app.clone(), "apply_update", json!({ "target": target, "pid": std::process::id() })).await?;
+    let result = tauri::async_runtime::spawn_blocking({
+        let app = app.clone();
+        move || {
+            let staged = with_update(&app, |status| {
+                if status.checking || status.downloading || status.applying {
+                    return Err("An update is already in progress".to_owned());
+                }
+                let staged = status.staged.take().ok_or("Download and verify a Tauri update first")?;
+                status.applying = true;
+                Ok(staged)
+            })?;
+            let worker = app.state::<Worker>();
+            let result = worker.request("begin_update", Value::Null).and_then(|_| {
+                let result = update::apply(&staged, &target, &data);
+                if result.is_err() {
+                    let _ = worker.request("end_update", Value::Null);
+                }
+                result
+            });
+            if result.is_err() {
+                with_update(&app, |status| {
+                    status.staged = Some(staged);
+                    status.applying = false;
+                    Ok(())
+                })?;
+            }
+            result
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     app.exit(0);
-    Ok(result)
+    Ok(json!({ "id": result }))
 }
 
 fn remember_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
@@ -302,6 +395,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SelectedFiles::default())
+        .manage(NativeUpdate::default())
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;

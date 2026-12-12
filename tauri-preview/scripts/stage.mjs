@@ -32,12 +32,11 @@ await add('NODE-LICENSE.txt', path.join(root, 'sidecar/NODE-LICENSE.txt'))
 await add('LocalLink-LICENSE.txt', path.join(root, '../LICENSE'))
 await add('worker.cjs', path.join(root, 'sidecar/worker.cjs'))
 await add('profile.cjs', path.join(root, 'sidecar/profile.cjs'))
-await add('portable-update.cjs', path.join(root, 'sidecar/portable-update.cjs'))
 for (const file of ['localsend.js', 'routes.js', 'bandwidth.js', 'receive-file.js']) {
   const relative = 'desktop/src/js/network/' + file
   await add(relative, path.join(root, '..', relative))
 }
-for (const file of ['transfer-staging.js', 'browser-share.js', 'browser-room.js', 'share-thumbnail.js', 'update-restart.js', 'update-restart.ps1']) {
+for (const file of ['transfer-staging.js', 'browser-share.js', 'browser-room.js', 'share-thumbnail.js']) {
   await add('desktop/lib/' + file, path.join(root, '../desktop/lib/', file))
 }
 await addDirectory('desktop/src/browser-share', path.join(root, '../desktop/src/browser-share'))
