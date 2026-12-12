@@ -7,7 +7,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const PROFILE: &str = "electron-profile";
+pub const PROFILE: &str = "electron-profile";
 
 pub fn capture(
     source: &Path,
@@ -29,7 +29,7 @@ pub fn capture(
             return Err("This folder does not contain an Electron profile".to_owned());
         }
         let transfers = snapshot(&database, &stage.join("orbit.db"))?;
-        for file in ["config.json", "locallink-tls.json"] {
+        for file in ["config.json", crate::identity::FILE_NAME] {
             let entry = source.join(file);
             if entry.exists() {
                 if !checked_metadata(&entry)?.is_file() {

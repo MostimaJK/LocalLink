@@ -2,7 +2,9 @@
 
 mod assets;
 mod everything;
+mod identity;
 mod profile;
+mod registration;
 mod search;
 mod search_state;
 mod selection;
@@ -59,12 +61,14 @@ async fn rediscover(app: AppHandle) -> Result<Value, String> {
 
 #[tauri::command]
 async fn discover(app: AppHandle, address: String) -> Result<Value, String> {
-    if address.parse::<std::net::Ipv4Addr>().is_err()
-        && !address.parse::<std::net::SocketAddrV4>().is_ok_and(|endpoint| endpoint.port() != 0)
-    {
-        return Err("Enter an IPv4 address with an optional port".to_owned());
-    }
-    call(app, "discover", json!({ "address": address })).await
+    let endpoint = registration::parse_endpoint(&address)?;
+    let info = call(app.clone(), "registration_info", Value::Null).await?;
+    let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+    let identity = tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data))
+        .await
+        .map_err(|error| error.to_string())??;
+    let peer = registration::discover(&identity, endpoint, info).await?;
+    call(app, "remember_registration", peer).await
 }
 
 #[tauri::command]
@@ -368,10 +372,7 @@ async fn import_profile(app: AppHandle) -> Result<Value, String> {
         let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
         let worker = app.state::<Worker>();
         worker.request("begin_profile_import", Value::Null)?;
-        let result = profile::capture(&source, &data, |stage| {
-            worker.request("verify_profile_certificate", json!({ "path": stage }))?;
-            Ok(())
-        });
+        let result = profile::capture(&source, &data, identity::validate_profile);
         let _ = worker.request("end_profile_import", Value::Null);
         result
     })

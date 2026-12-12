@@ -8,7 +8,7 @@ const readline = require('node:readline');
 const { DatabaseSync } = require('node:sqlite');
 
 const fs = require('node:fs');
-const { captureProfile, openImported, transferRecords, importedName, identifyProfile } = require('./profile.cjs');
+const { captureProfile, openImported, transferRecords, importedName } = require('./profile.cjs');
 const packaged = path.join(__dirname, 'desktop/src/js/network/localsend.js');
 const { LocalSend } = require(fs.existsSync(packaged)
   ? packaged
@@ -266,15 +266,6 @@ async function dispatch(method, args) {
     case 'end_update': applying = false; return null;
     case 'device_history': return deviceHistory(args);
     case 'begin_profile_import': beginImport(); return null;
-    case 'verify_profile_certificate': {
-      if (!importing || importIsBusy()) throw new Error('Finish active transfers before importing');
-      const directory = fs.realpathSync(args.path);
-      if (path.dirname(directory) !== fs.realpathSync(dataDir) || !path.basename(directory).startsWith('profile-import-')) {
-        throw new Error('Invalid import staging folder');
-      }
-      identifyProfile(directory);
-      return null;
-    }
     case 'end_profile_import': importing = false; return null;
     case 'import_profile': {
       beginImport();
@@ -288,6 +279,10 @@ async function dispatch(method, args) {
     }
     case 'rediscover': await transport.rediscover(); return snapshot();
     case 'discover': await transport.discover(args.address); return snapshot();
+    case 'registration_info': return transport.info();
+    case 'remember_registration':
+      if (!transport.observe(args.info, args.ip, true)) throw new Error('Not a compatible nearby device');
+      return snapshot();
     case 'decide': {
       const offer = offers.get(args.id);
       if (!offer) throw new Error('This offer has expired');

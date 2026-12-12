@@ -1,5 +1,5 @@
 use serde_json::{json, Value};
-use crate::assets;
+use crate::{assets, identity::Identity};
 use std::{
     fs::{self, File},
     io::{BufRead, BufReader, BufWriter, Write},
@@ -68,6 +68,7 @@ impl Worker {
 impl Process {
     fn start(data: &Path, cache: &Path) -> Result<Self, String> {
         fs::create_dir_all(data).map_err(|error| error.to_string())?;
+        Identity::open(data)?;
         let runtime = assets::extract(cache, "runtime", RUNTIME)?;
         let log = File::options()
             .create(true)

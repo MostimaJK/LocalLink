@@ -30,6 +30,7 @@ if (process.version !== 'v24.19.0' || nodeHash !== '3602f2bb1a10f2cbab4c36886218
 }
 await add('NODE-LICENSE.txt', path.join(root, 'sidecar/NODE-LICENSE.txt'))
 await add('LocalLink-LICENSE.txt', path.join(root, '../LICENSE'))
+await add('LocalSend-LICENSE.txt', path.join(root, 'src-tauri/vendor/localsend/LICENSE'))
 await add('worker.cjs', path.join(root, 'sidecar/worker.cjs'))
 await add('profile.cjs', path.join(root, 'sidecar/profile.cjs'))
 for (const file of ['localsend.js', 'routes.js', 'bandwidth.js', 'receive-file.js']) {
