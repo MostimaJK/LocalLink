@@ -169,16 +169,10 @@ test('preview worker transfers in both directions with the existing transport', 
     assert.equal((await request('device_history', { peerId: existingPeerId })).total, 0);
     assert.deepEqual(await fs.readFile(path.join(state.receiveDir, 'from-electron.bin')), returning);
 
-    assert.equal(await request('begin_native_send', { peerId: existingPeerId }), null);
-    const legacyInfo = transport.info.bind(transport);
-    transport.info = () => {
-      const info = legacyInfo();
-      delete info.locallink;
-      return info;
-    };
-    await request('discover', { address: '127.0.0.1:' + info.port });
     const native = await request('begin_native_send', { peerId: existingPeerId });
     assert.equal(native.target.fingerprint, info.fingerprint);
+    assert.equal(native.target.streamDigest, true);
+    assert.equal(native.target.receipts, true);
     await request('begin_native_send', { peerId: existingPeerId }, /already running/);
     if (process.platform === 'win32') await request('begin_update', {}, /Finish active transfers/);
     await request('finish_native_send', {
@@ -187,10 +181,12 @@ test('preview worker transfers in both directions with the existing transport', 
       records: [{
         id: native.jobId, peerId: existingPeerId, direction: 'outgoing', status: 'failed',
         path: source, name: 'native-fixture.bin', startedAt: Date.now(),
+        diskIdentity: '1:2:3:4:5', receiptId: native.jobId,
       }],
     });
     assert.deepEqual(await request('retry_source', { id: native.jobId }), {
       peerId: existingPeerId, path: source, name: 'native-fixture.bin',
+      previous: { diskIdentity: '1:2:3:4:5', receiptId: native.jobId },
     });
   } finally {
     transport.stop();

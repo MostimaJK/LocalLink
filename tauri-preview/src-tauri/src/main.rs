@@ -49,6 +49,7 @@ struct RetrySource {
     peer_id: String,
     path: PathBuf,
     name: String,
+    previous: Option<file_send::PreviousReceipt>,
 }
 
 #[tauri::command]
@@ -136,7 +137,7 @@ async fn retry(app: AppHandle, id: String) -> Result<Value, String> {
     let source: RetrySource = serde_json::from_value(call(app.clone(), "retry_source", json!({ "id": id })).await?)
         .map_err(|error| error.to_string())?;
     let file = selection::TransferFile { path: source.path, name: source.name };
-    start_file_send(app, source.peer_id, vec![file], Some(id)).await
+    start_file_send(app, source.peer_id, vec![file], source.previous).await
 }
 
 #[tauri::command]
@@ -408,16 +409,10 @@ async fn send_files(app: AppHandle, peer_id: String, paths: Vec<PathBuf>) -> Res
 }
 
 async fn start_file_send(
-    app: AppHandle, peer_id: String, files: Vec<selection::TransferFile>, retry: Option<String>,
+    app: AppHandle, peer_id: String, files: Vec<selection::TransferFile>, previous: Option<file_send::PreviousReceipt>,
 ) -> Result<Value, String> {
     let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
     let plan = call(app.clone(), "begin_native_send", json!({ "peerId": peer_id })).await?;
-    if plan.is_null() {
-        return match retry {
-            Some(id) => call(app, "retry", json!({ "id": id })).await,
-            None => call(app, "send", json!({ "peerId": peer_id, "files": files })).await,
-        };
-    }
     let plan: NativeSendPlan = serde_json::from_value(plan).map_err(|error| error.to_string())?;
     let job = plan.job_id.clone();
     let batch = Arc::new(file_send::Batch::new(&peer_id, files, &plan.target));
@@ -426,7 +421,7 @@ async fn start_file_send(
         let result = async {
             let identity = tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data))
                 .await.map_err(|error| error.to_string())??;
-            file_send::send(batch.clone(), identity, plan.target, plan.info).await
+            file_send::send(batch.clone(), identity, plan.target, plan.info, previous).await
         }.await;
         let error = result.err();
         batch.finish(error.as_deref());

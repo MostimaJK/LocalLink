@@ -215,14 +215,10 @@ function startSend(peerId, files, retryMap) {
   return startJob(() => transport.sendBatch(peerId, paths, { names, retryMap }));
 }
 
-function usesLocalLink(peer) {
-  return ['clipboard', 'messages', 'receipts', 'speedTest', 'streamDigest'].some(key => peer.locallink?.[key] === 1);
-}
-
 async function reserveNativeSend(peerId) {
-  if (usesLocalLink(httpsPeer(peerId))) return null;
+  httpsPeer(peerId);
   const peer = await transport.reachable(peerId);
-  if (usesLocalLink(peer)) return null;
+  if (peer.protocol !== 'https') throw new Error('This preview can send to HTTPS peers only');
   if ([...nativeSends.values()].includes(peerId) ||
       [...transport.outgoing.values()].some(batch => batch.peerId === peerId)) {
     throw new Error('A transfer to this device is already running');
@@ -230,7 +226,9 @@ async function reserveNativeSend(peerId) {
   const job = reserveJob();
   nativeSends.set(job.id, peerId);
   const { ip, port, fingerprint, localAddress, routeLabel } = peer;
-  return { jobId: job.id, target: { ip, port, fingerprint, localAddress, routeLabel }, info: transport.info() };
+  const streamDigest = peer.locallink?.streamDigest === 1;
+  const receipts = peer.locallink?.receipts === 1;
+  return { jobId: job.id, target: { ip, port, fingerprint, localAddress, routeLabel, streamDigest, receipts }, info: transport.info() };
 }
 
 function finishNativeSend({ jobId, records, error }) {
@@ -418,8 +416,12 @@ async function dispatch(method, args) {
     case 'begin_native_send': return reserveNativeSend(args.peerId);
     case 'finish_native_send': return finishNativeSend(args);
     case 'retry_source': {
-      const { peerId, path, name } = retrySource(args.id);
-      return { peerId, path, name };
+      const { peerId, path, name, diskIdentity, receiptId } = retrySource(args.id);
+      const result = { peerId, path, name };
+      if (typeof diskIdentity === 'string' && /^[a-f0-9-]{36}$/.test(receiptId)) {
+        result.previous = { diskIdentity, receiptId };
+      }
+      return result;
     }
     case 'send': return startSend(args.peerId, args.files);
     case 'retry': {

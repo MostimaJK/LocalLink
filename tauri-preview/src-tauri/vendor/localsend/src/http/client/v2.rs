@@ -22,6 +22,12 @@ async fn bounded_json<T: serde::de::DeserializeOwned>(mut response: Response, li
 }
 
 /// HTTP client for LocalSend Protocol v2.2.
+pub enum UploadFraming {
+    Automatic,
+    Fixed(u64),
+    LocalLinkDigest,
+}
+
 pub struct LsHttpClientV2 {
     client: reqwest::Client,
 }
@@ -194,6 +200,20 @@ impl LsHttpClientV2 {
         pin: Option<&str>,
         cancel: CancellationToken,
     ) -> Result<PrepareUploadResultV2, ClientError> {
+        self.prepare_upload_payload(protocol, ip, port, public_key, &payload, pin, cancel).await
+    }
+
+    /// Sends a v2 upload manifest that may contain application extensions.
+    pub async fn prepare_upload_payload<T: serde::Serialize + ?Sized>(
+        &self,
+        protocol: ProtocolType,
+        ip: &str,
+        port: u16,
+        public_key: Option<String>,
+        payload: &T,
+        pin: Option<&str>,
+        cancel: CancellationToken,
+    ) -> Result<PrepareUploadResultV2, ClientError> {
         let pin_params: &[(&'static str, &str)] = match &pin {
             Some(pin) => &[("pin", pin)],
             None => &[],
@@ -216,7 +236,7 @@ impl LsHttpClientV2 {
                 .client
                 .post(&url)
                 .header("Content-Type", "application/json")
-                .body(serde_json::to_string(&payload)?)
+                .body(serde_json::to_string(payload)?)
                 .send()
                 .await?;
 
@@ -290,11 +310,11 @@ impl LsHttpClientV2 {
         body: reqwest::Body,
         cancel: CancellationToken,
     ) -> Result<(), ClientError> {
-        self.upload_with_length(protocol, ip, port, public_key, session_id, file_id, token, body, None, cancel).await
+        self.upload_framed(protocol, ip, port, public_key, session_id, file_id, token, body, UploadFraming::Automatic, cancel).await
     }
 
-    /// Uploads a stream with a known content length for older receivers.
-    pub async fn upload_with_length(
+    /// Uploads using fixed length or the legacy LocalLink digest trailer.
+    pub async fn upload_framed(
         &self,
         protocol: ProtocolType,
         ip: &str,
@@ -304,7 +324,7 @@ impl LsHttpClientV2 {
         file_id: &str,
         token: &str,
         body: reqwest::Body,
-        content_length: Option<u64>,
+        framing: UploadFraming,
         cancel: CancellationToken,
     ) -> Result<(), ClientError> {
         let url = TargetUrl {
@@ -323,10 +343,12 @@ impl LsHttpClientV2 {
 
         // Cancellation must also cover reading an error body.
         let response = async {
-            let mut request = self.client.post(&url).body(body);
-            if let Some(length) = content_length {
-                request = request.header("Content-Length", length);
-            }
+            let request = self.client.post(&url).body(body);
+            let request = match framing {
+                UploadFraming::Automatic => request,
+                UploadFraming::Fixed(length) => request.header("Content-Length", length),
+                UploadFraming::LocalLinkDigest => request.header("Trailer", "X-LocalLink-SHA256"),
+            };
             let res = request.send().await?;
 
             if protocol == ProtocolType::Https {
@@ -347,6 +369,45 @@ impl LsHttpClientV2 {
             biased;
             _ = cancel.cancelled() => Err(ClientError::Cancelled),
             result = response => result,
+        }
+    }
+
+    /// Checks authenticated LocalLink receipts before retrying a send.
+    pub async fn locallink_receipts(
+        &self,
+        ip: &str,
+        port: u16,
+        ids: &[uuid::Uuid],
+        cancel: CancellationToken,
+    ) -> Result<Vec<uuid::Uuid>, ClientError> {
+        let url = TargetUrl {
+            version: ApiVersion::V2,
+            protocol: "https",
+            host: ip.to_string(),
+            port,
+            path: "/locallink-receipts",
+            params: &[],
+        }.to_string();
+
+        #[derive(serde::Deserialize)]
+        struct Receipts {
+            confirmed: Vec<uuid::Uuid>,
+        }
+
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(ClientError::Cancelled),
+            result = async {
+                let res = self.client.post(url).json(&serde_json::json!({ "ids": ids })).send().await?;
+                super::verify_cert_from_res(&res, None)?;
+                if res.status() != StatusCode::OK {
+                    return Err(ClientError::StatusCode(crate::http::StatusCodeError {
+                        status: res.status().as_u16(), message: None,
+                    }));
+                }
+                let receipts = bounded_json::<Receipts>(res, 1024 * 1024).await?;
+                Ok(receipts.confirmed)
+            } => result,
         }
     }
 

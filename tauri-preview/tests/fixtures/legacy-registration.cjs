@@ -5,17 +5,21 @@ const { LocalSend } = require('../../../desktop/src/js/network/localsend.js');
 const discoveryPort = Number(process.argv[3]) || 0;
 let ready = false;
 const sendMode = process.argv[4];
+const receipts = new Map();
 const transport = new LocalSend({
   alias: () => 'LocalLink 1.2.3 fixture',
   dataDir: process.argv[2],
   receiveDir: path.join(process.argv[2], 'received'),
-  accept: async () => {
-    process.stdout.write(JSON.stringify({ offered: true }) + '\n');
+  accept: async offer => {
+    process.stdout.write(JSON.stringify({ offered: true, names: offer.files.map(file => file.name) }) + '\n');
     if (sendMode === 'hold') return new Promise(() => {});
     return sendMode === 'accept';
   },
+  lookupReceipt: (peer, id) => receipts.get(peer + ':' + id),
   result: record => {
-    if (record.status === 'received') process.stdout.write(JSON.stringify({ received: record.path }) + '\n');
+    if (record.status !== 'received') return;
+    if (record.authenticated && record.receiptId) receipts.set(record.peerId + ':' + record.receiptId, record);
+    process.stdout.write(JSON.stringify({ received: record.path, authenticated: record.authenticated }) + '\n');
   },
   port: 0,
   discovery: discoveryPort !== 0,

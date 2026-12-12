@@ -7,6 +7,10 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+bytes = "1"
+http-body = "1"
+http-body-util = "0.1"
+indexmap = { version = "2", features = ["serde"] }
 futures-util = "0.3"
 tokio-util = "0.7"
 if-addrs = "0.15"

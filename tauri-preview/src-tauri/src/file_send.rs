@@ -1,19 +1,22 @@
 use crate::{identity::Identity, selection::TransferFile};
+use bytes::Bytes;
 use futures_util::stream;
+use http_body::Frame;
+use http_body_util::StreamBody;
+use indexmap::IndexMap;
 use localsend::{
-    http::{client::{ClientError, LsHttpClientV2}, dto_v2::{PrepareUploadRequestDtoV2, RegisterDtoV2}},
+    http::client::{v2::UploadFraming, ClientError, LsHttpClientV2},
     model::{discovery::ProtocolType, transfer::FileDto},
-    reqwest::Body,
+    reqwest::{header::{HeaderMap, HeaderValue}, Body},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
     fs::{File, OpenOptions},
     io::{self, Read},
     net::IpAddr,
-    os::windows::fs::{MetadataExt, OpenOptionsExt},
+    os::windows::{fs::{MetadataExt, OpenOptionsExt}, io::AsRawHandle},
     path::{Path, PathBuf},
     sync::Mutex,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -21,13 +24,14 @@ use std::{
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+use windows_sys::Win32::{Foundation::FILETIME, Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION}};
 
 const BUFFER: usize = 256 * 1024;
 const MAX_BYTES: u64 = (1_u64 << 53) - 1;
 const MAX_MANIFEST: usize = 32 * 1024 * 1024;
 const TRANSFER_IDLE: Duration = Duration::from_secs(120);
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
     ip: IpAddr,
@@ -35,6 +39,10 @@ pub struct Target {
     fingerprint: String,
     local_address: Option<IpAddr>,
     route_label: Option<String>,
+    #[serde(default)]
+    stream_digest: bool,
+    #[serde(default)]
+    receipts: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -54,6 +62,30 @@ pub struct Record {
     rate: u64,
     route_label: Option<String>,
     error: Option<String>,
+    disk_identity: Option<String>,
+    receipt_id: Uuid,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviousReceipt {
+    receipt_id: Uuid,
+    disk_identity: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FileOffer {
+    #[serde(flatten)]
+    file: FileDto,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    stream_digest: bool,
+}
+
+#[derive(Serialize)]
+struct UploadManifest<'a> {
+    info: Value,
+    files: &'a IndexMap<String, FileOffer>,
 }
 
 pub struct Batch {
@@ -66,10 +98,14 @@ impl Batch {
         let batch_id = Uuid::new_v4();
         let batch_count = files.len();
         let start = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
-        let records = files.into_iter().enumerate().map(|(index, file)| Record {
-            id: Uuid::new_v4(), batch_id, batch_count, peer_id: peer_id.to_owned(), direction: "outgoing",
-            name: file.name, path: file.path, started_at: start + index as u64,
-            status: "queued", size: 0, bytes: 0, rate: 0, route_label: target.route_label.clone(), error: None,
+        let records = files.into_iter().enumerate().map(|(index, file)| {
+            let id = Uuid::new_v4();
+            Record {
+                id, batch_id, batch_count, peer_id: peer_id.to_owned(), direction: "outgoing",
+                name: file.name, path: file.path, started_at: start + index as u64,
+                status: "queued", size: 0, bytes: 0, rate: 0, route_label: target.route_label.clone(), error: None,
+                disk_identity: None, receipt_id: id,
+            }
         }).collect();
         Self { records: Mutex::new(records), stop: CancellationToken::new() }
     }
@@ -102,37 +138,72 @@ impl Batch {
     }
 }
 
-pub async fn send(batch: std::sync::Arc<Batch>, identity: Identity, target: Target, info: Value) -> Result<(), String> {
+pub async fn send(
+    batch: std::sync::Arc<Batch>, identity: Identity, target: Target, info: Value, previous: Option<PreviousReceipt>,
+) -> Result<(), String> {
     let fingerprint = target.fingerprint.replace(':', "").to_ascii_lowercase();
     if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Invalid receiver certificate fingerprint".to_owned());
     }
-    let info: RegisterDtoV2 = serde_json::from_value(info).map_err(display)?;
-    if info.fingerprint != identity.fingerprint()? {
+    if info["fingerprint"].as_str() != Some(identity.fingerprint()?.as_str()) {
         return Err("The transfer service is using a different device identity".to_owned());
     }
     let client = LsHttpClientV2::for_file_transfer(&identity.private, &identity.cert, fingerprint, target.local_address).map_err(display)?;
     let ip = target.ip.to_string();
-    let files = batch.snapshot();
+    let mut files = batch.snapshot();
+    let single_file = files.len() == 1;
     let mut total = 0_u64;
-    let mut manifest = HashMap::with_capacity(files.len());
-    for (index, record) in files.iter().enumerate() {
+    let mut manifest = IndexMap::with_capacity(files.len());
+    for (index, record) in files.iter_mut().enumerate() {
+        if batch.stop.is_cancelled() {
+            return Err("Cancelled".to_owned());
+        }
         if !valid_relative(&record.name) {
             return Err("File selection contains an unsupported name".to_owned());
         }
         let path = record.path.clone();
-        let cancel = batch.stop.clone();
-        batch.update(index, |record| record.status = "preparing");
-        let (size, sha256) = tokio::task::spawn_blocking(move || hash_file(&path, &cancel)).await.map_err(display)??;
+        let (reader, size, stamp) = tokio::task::spawn_blocking(move || {
+            let reader = open(&path)?;
+            let size = reader.metadata()?.len();
+            let stamp = disk_identity(&reader, size);
+            Ok::<_, io::Error>((reader, size, stamp))
+        }).await.map_err(display)?.map_err(display)?;
         total = total.checked_add(size).filter(|bytes| *bytes <= MAX_BYTES).ok_or("File selection exceeds transfer limit")?;
-        batch.update(index, |record| record.size = size);
+        record.disk_identity = stamp.clone();
+        batch.update(index, |record| {
+            record.status = "preparing";
+            record.size = size;
+            record.disk_identity = stamp.clone();
+        });
+        if let Some(previous) = previous.as_ref().filter(|old| target.receipts && single_file &&
+            stamp.as_deref() == Some(old.disk_identity.as_str()))
+        {
+            let ids = [previous.receipt_id];
+            let confirmed = tokio::time::timeout(TRANSFER_IDLE, client.locallink_receipts(&ip, target.port, &ids, batch.stop.clone()))
+                .await.map_err(|_| "Receiver did not respond to the receipt query")?.map_err(transfer_error)?;
+            if confirmed.contains(&previous.receipt_id) {
+                batch.update(index, |record| {
+                    record.receipt_id = previous.receipt_id;
+                    record.status = "delivered";
+                    record.bytes = size;
+                });
+                return Ok(());
+            }
+        }
+
+        let sha256 = if target.stream_digest {
+            None
+        } else {
+            let cancel = batch.stop.clone();
+            Some(tokio::task::spawn_blocking(move || hash_file(reader, size, &cancel)).await.map_err(display)??)
+        };
         let id = record.id.to_string();
-        manifest.insert(id.clone(), FileDto {
-            id, file_name: record.name.clone(), size, file_type: mime(&record.name).to_owned(),
-            sha256: Some(sha256), preview: None, metadata: None,
+        manifest.insert(id.clone(), FileOffer {
+            file: FileDto { id, file_name: record.name.clone(), size, file_type: mime(&record.name).to_owned(), sha256, preview: None, metadata: None },
+            stream_digest: target.stream_digest,
         });
     }
-    let request = PrepareUploadRequestDtoV2 { info, files: manifest.clone() };
+    let request = UploadManifest { info, files: &manifest };
     if serde_json::to_vec(&request).map_err(display)?.len() > MAX_MANIFEST {
         return Err("File list too large".to_owned());
     }
@@ -140,7 +211,7 @@ pub async fn send(batch: std::sync::Arc<Batch>, identity: Identity, target: Targ
         batch.update(index, |record| record.status = "awaiting");
     }
     let prepared = tokio::time::timeout(TRANSFER_IDLE,
-        client.prepare_upload(ProtocolType::Https, &ip, target.port, None, request, None, batch.stop.clone()))
+        client.prepare_upload_payload(ProtocolType::Https, &ip, target.port, None, &request, None, batch.stop.clone()))
         .await.map_err(|_| "Receiver did not respond to the transfer request")?.map_err(transfer_error)?;
     let session = prepared.response.ok_or("Receiver did not create a file transfer session")?;
 
@@ -154,10 +225,11 @@ pub async fn send(batch: std::sync::Arc<Batch>, identity: Identity, target: Targ
                 });
                 continue;
             };
-            let metadata = &manifest[&id];
+            let metadata = &manifest[&id].file;
             let source = file.path;
             let reader = tokio::task::spawn_blocking(move || open(&source)).await.map_err(display)?.map_err(display)?;
-            if reader.metadata().map_err(display)?.len() != metadata.size {
+            let reopened_size = reader.metadata().map_err(display)?.len();
+            if reopened_size != metadata.size || (file.disk_identity.is_some() && disk_identity(&reader, reopened_size) != file.disk_identity) {
                 return Err("The selected file changed during transfer".to_owned());
             }
             batch.update(index, |record| record.status = "transferring");
@@ -166,7 +238,7 @@ pub async fn send(batch: std::sync::Arc<Batch>, identity: Identity, target: Targ
             let mut last_report = started;
             let size = metadata.size;
             let (progress_tx, progress_rx) = tokio::sync::watch::channel(0);
-            let body = body(reader, size, metadata.sha256.clone().expect("manifest digest"), move |bytes| {
+            let body = body(reader, size, metadata.sha256.clone(), move |bytes| {
                 progress_tx.send_replace(bytes);
                 if last_report.elapsed() >= Duration::from_millis(250) || bytes == size {
                     last_report = Instant::now();
@@ -177,8 +249,9 @@ pub async fn send(batch: std::sync::Arc<Batch>, identity: Identity, target: Targ
                     });
                 }
             });
-            let upload = client.upload_with_length(ProtocolType::Https, &ip, target.port, None, &session.session_id, &id,
-                token, body, Some(metadata.size), batch.stop.clone());
+            let framing = if target.stream_digest { UploadFraming::LocalLinkDigest } else { UploadFraming::Fixed(metadata.size) };
+            let upload = client.upload_framed(ProtocolType::Https, &ip, target.port, None, &session.session_id, &id,
+                token, body, framing, batch.stop.clone());
             tokio::select! {
                 result = upload => result.map_err(transfer_error)?,
                 _ = idle_timeout(progress_rx) => return Err("Transfer timed out".to_owned()),
@@ -208,26 +281,53 @@ async fn idle_timeout(mut progress: tokio::sync::watch::Receiver<u64>) {
     }
 }
 
-fn body(file: File, size: u64, expected: String, progress: impl FnMut(u64) + Send + 'static) -> Body {
+fn body(file: File, size: u64, expected: Option<String>, progress: impl FnMut(u64) + Send + Sync + 'static) -> Body {
     let state = (tokio::fs::File::from_std(file), 0_u64, Sha256::new(), expected, false, progress);
-    let chunks = stream::unfold(state, move |(mut file, sent, mut hash, expected, done, mut progress)| async move {
-        if done || sent >= size { return None; }
+    let frames = stream::unfold(state, move |(mut file, sent, mut hash, expected, done, mut progress)| async move {
+        if done { return None; }
+        if sent == size {
+            let Some(_) = expected else {
+                let digest = format!("{:x}", hash.clone().finalize());
+                let mut headers = HeaderMap::new();
+                headers.insert("x-locallink-sha256", HeaderValue::from_str(&digest).expect("SHA-256 hex"));
+                return Some((Ok::<_, io::Error>(Frame::trailers(headers)), (file, sent, hash, expected, true, progress)));
+            };
+            return None;
+        }
         let length = (size - sent).min(BUFFER as u64) as usize;
         let mut buffer = vec![0; length];
         let data = async {
             file.read_exact(&mut buffer).await?;
             hash.update(&buffer);
             let total = sent + length as u64;
-            if total == size && format!("{:x}", hash.clone().finalize()) != expected {
+            if total == size && expected.as_ref().is_some_and(|expected| format!("{:x}", hash.clone().finalize()) != *expected) {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "The selected file changed during transfer"));
             }
             progress(total);
-            Ok::<_, io::Error>(buffer)
+            Ok::<_, io::Error>(Frame::data(Bytes::from(buffer)))
         }.await;
         let done = data.is_err();
         Some((data, (file, sent + length as u64, hash, expected, done, progress)))
     });
-    Body::wrap_stream(chunks)
+    Body::wrap(StreamBody::new(frames))
+}
+
+fn disk_identity(file: &File, size: u64) -> Option<String> {
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the File owns a live Windows handle and info is a writable output struct.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return None;
+    }
+    let inode = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    if inode == 0 { return None; }
+    Some(format!("{}:{inode}:{}:{size}:{}", info.dwVolumeSerialNumber,
+        filetime_ns(info.ftCreationTime), filetime_ns(info.ftLastWriteTime)))
+}
+
+fn filetime_ns(time: FILETIME) -> i128 {
+    const UNIX_EPOCH_TICKS: i128 = 116_444_736_000_000_000;
+    let ticks = (i128::from(time.dwHighDateTime) << 32) | i128::from(time.dwLowDateTime);
+    (ticks - UNIX_EPOCH_TICKS) * 100
 }
 
 fn open(path: &Path) -> io::Result<File> {
@@ -240,9 +340,7 @@ fn open(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<(u64, String), String> {
-    let mut file = open(path).map_err(display)?;
-    let length = file.metadata().map_err(display)?.len();
+fn hash_file(mut file: File, length: u64, cancel: &CancellationToken) -> Result<String, String> {
     if length > MAX_BYTES {
         return Err("File selection exceeds transfer limit".to_owned());
     }
@@ -261,7 +359,7 @@ fn hash_file(path: &Path, cancel: &CancellationToken) -> Result<(u64, String), S
     if size != length {
         return Err("The selected file changed during transfer".to_owned());
     }
-    Ok((size, format!("{:x}", hash.finalize())))
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 fn valid_relative(name: &str) -> bool {
@@ -317,7 +415,83 @@ mod tests {
     use super::*;
     use crate::transport_fixture::LegacyPeer;
     use serde_json::json;
-    use std::{fs, net::Ipv4Addr, sync::Arc};
+    use std::{fs, net::Ipv4Addr, process::Command, sync::Arc};
+
+    #[tokio::test]
+    #[ignore = "requires the legacy test peer and its npm dependencies"]
+    async fn streams_locallink_trailers_and_reuses_a_legacy_receipt_for_an_unchanged_file() {
+        let mut receiver = LegacyPeer::receive("accept");
+        let remote = receiver.next().await;
+        let target = Target {
+            ip: Ipv4Addr::LOCALHOST.into(), port: remote["port"].as_u64().unwrap() as u16,
+            fingerprint: remote["fingerprint"].as_str().unwrap().to_owned(),
+            local_address: Some(Ipv4Addr::LOCALHOST.into()), route_label: None,
+            stream_digest: true, receipts: true,
+        };
+        let source = receiver.directory.join("source.bin");
+        let empty = receiver.directory.join("empty.txt");
+        let bytes = vec![73_u8; BUFFER * 2 + 17];
+        fs::write(&source, &bytes).unwrap();
+        fs::write(&empty, []).unwrap();
+        let identity = Identity::open(&receiver.directory).unwrap();
+        let info = json!({
+            "alias": "Rust transfer fixture", "version": "2.2", "deviceType": "desktop",
+            "fingerprint": identity.fingerprint().unwrap(), "port": 53317, "protocol": "https",
+            "locallink": { "streamDigest": 1, "receipts": 1 },
+        });
+        let make_file = || TransferFile { path: source.clone(), name: "资料/source.bin".to_owned() };
+        let files = vec![make_file(), TransferFile { path: empty, name: "资料/empty.txt".to_owned() }];
+        let batch = Arc::new(Batch::new("legacy-peer", files, &target));
+        send(batch.clone(), identity, target.clone(), info.clone(), None).await.unwrap();
+        let offer = receiver.next().await;
+        assert_eq!(offer["names"], json!(["资料/source.bin", "资料/empty.txt"]));
+        let saved = receiver.next().await;
+        assert_eq!(saved["authenticated"], true);
+        assert_eq!(fs::read(saved["received"].as_str().unwrap()).unwrap(), bytes);
+        let saved_empty = receiver.next().await;
+        assert_eq!(fs::metadata(saved_empty["received"].as_str().unwrap()).unwrap().len(), 0);
+
+        let prior = batch.snapshot().remove(0);
+        let disk_identity = prior.disk_identity.unwrap();
+        let legacy_stamp = Command::new("node")
+            .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .arg("-p").arg("require('./desktop/lib/transfer-staging').identity(process.argv[1], true)")
+            .arg(&source).output().unwrap();
+        assert!(legacy_stamp.status.success());
+        assert_eq!(String::from_utf8(legacy_stamp.stdout).unwrap().trim(), disk_identity);
+
+        let confirmed = Arc::new(Batch::new("legacy-peer", vec![make_file()], &target));
+        let identity = Identity::load(&receiver.directory).unwrap();
+        let receipt = PreviousReceipt { receipt_id: prior.receipt_id, disk_identity: disk_identity.clone() };
+        send(confirmed.clone(), identity, target.clone(), info.clone(), Some(receipt)).await.unwrap();
+        assert_eq!(confirmed.snapshot()[0].receipt_id, prior.receipt_id);
+        assert_eq!(confirmed.snapshot()[0].status, "delivered");
+
+        // A receipt must no longer suppress an upload if the receiver's copy disappeared.
+        fs::remove_file(saved["received"].as_str().unwrap()).unwrap();
+        let replaced = Arc::new(Batch::new("legacy-peer", vec![make_file()], &target));
+        let identity = Identity::load(&receiver.directory).unwrap();
+        let receipt = PreviousReceipt { receipt_id: prior.receipt_id, disk_identity: disk_identity.clone() };
+        send(replaced.clone(), identity, target.clone(), info.clone(), Some(receipt)).await.unwrap();
+        let renewed_receipt = replaced.snapshot()[0].receipt_id;
+        assert_ne!(renewed_receipt, prior.receipt_id);
+        assert_eq!(receiver.next().await["offered"], true);
+        let saved = receiver.next().await;
+        assert_eq!(fs::read(saved["received"].as_str().unwrap()).unwrap(), bytes);
+
+        fs::remove_file(&source).unwrap();
+        let changed = vec![86_u8; bytes.len()];
+        fs::write(&source, &changed).unwrap();
+        let resent = Arc::new(Batch::new("legacy-peer", vec![make_file()], &target));
+        let identity = Identity::load(&receiver.directory).unwrap();
+        let receipt = PreviousReceipt { receipt_id: renewed_receipt, disk_identity };
+        send(resent.clone(), identity, target, info, Some(receipt)).await.unwrap();
+        assert_ne!(resent.snapshot()[0].receipt_id, renewed_receipt);
+        let offer = receiver.next().await;
+        assert_eq!(offer["names"], json!(["资料/source.bin"]));
+        let saved = receiver.next().await;
+        assert_eq!(fs::read(saved["received"].as_str().unwrap()).unwrap(), changed);
+    }
 
     #[tokio::test]
     #[ignore = "requires the legacy test peer and its npm dependencies"]
@@ -331,6 +505,7 @@ mod tests {
                 ip: Ipv4Addr::LOCALHOST.into(), port: remote["port"].as_u64().unwrap() as u16,
                 fingerprint: remote["fingerprint"].as_str().unwrap().to_owned(),
                 local_address: Some(Ipv4Addr::LOCALHOST.into()), route_label: Some("Loopback".to_owned()),
+                stream_digest: false, receipts: false,
             };
             let info = json!({
                 "alias": "Rust transfer fixture", "version": "2.2", "deviceModel": "win32", "deviceType": "desktop",
@@ -346,7 +521,7 @@ mod tests {
                 files.push(TransferFile { path: empty, name: "资料/empty.txt".to_owned() });
             }
             let batch = Arc::new(Batch::new("fixture-peer", files, &target));
-            let task = tokio::spawn(send(batch.clone(), identity, target, info));
+            let task = tokio::spawn(send(batch.clone(), identity, target, info, None));
             assert_eq!(receiver.next().await["offered"], true);
             if mode == "hold" { batch.cancel(); }
             let result = tokio::time::timeout(Duration::from_secs(10), task).await.unwrap().unwrap();
