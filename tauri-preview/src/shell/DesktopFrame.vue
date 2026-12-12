@@ -4,7 +4,7 @@ import iconScript from '../../../desktop/node_modules/lucide/dist/umd/lucide.min
 import { controlWindow, type ShellBootstrap, type WindowAction } from './bridge'
 import { installOriginalStyles, originalBody } from './original'
 
-const props = defineProps<{ bootstrap: ShellBootstrap; loading?: boolean; showReceipts?: boolean; sidebarCollapsed?: boolean }>()
+const props = defineProps<{ bootstrap: ShellBootstrap; loading?: boolean; showReceipts?: boolean; sidebarCollapsed?: boolean; sharing?: boolean }>()
 const emit = defineEmits<{ windowError: [error: unknown] }>()
 const ready = ref(false)
 const frame = ref<HTMLElement>()
@@ -19,12 +19,21 @@ function applyAppearance() {
   const theme = preferences.settings?.theme
   root.dataset.platform = platform
   root.lang = preferences['locallink.language'] ?? 'en'
+  root.classList.toggle('reduce-motion', preferences.settings?.reduceMotion === true)
   const month = new Date().getMonth()
   const seasonal = month < 2 || month === 11 ? 'winter' : month < 5 ? 'spring' : month < 8 ? 'summer' : 'fall'
   if (theme === 'system') root.dataset.theme = scheme.matches ? 'dark' : 'light'
   else if (theme === 'seasonal') root.dataset.theme = `seasonal-${seasonal}`
   else root.dataset.theme = typeof theme === 'string' ? theme : 'dark'
   styles.showRedesign(preferences.settings?.newUI === true)
+  const colors = preferences.settings?.customThemeColors
+  const keys = ['bg-base','bg-surface','bg-sidebar','bg-hover','bg-active','text-primary','text-secondary',
+    'text-muted','accent-primary','accent-hover','accent-soft','border-subtle','border-strong']
+  for (const key of keys) {
+    const value = colors && typeof colors === 'object' ? (colors as Record<string, unknown>)[key] : undefined
+    if (theme === 'custom' && typeof value === 'string' && CSS.supports('color', value)) root.style.setProperty(`--${key}`, value)
+    else root.style.removeProperty(`--${key}`)
+  }
 }
 
 watch(() => props.bootstrap, applyAppearance, { immediate: true, deep: true })
@@ -58,6 +67,8 @@ watchPostEffect(() => {
   const receipts = frame.value?.querySelector<HTMLElement>('#ll-receipts')
   if (receipts) receipts.hidden = !props.showReceipts
   frame.value?.querySelector('#app-layout')?.classList.toggle('sidebar-collapsed', Boolean(props.sidebarCollapsed))
+  const bar = frame.value?.querySelector<HTMLElement>('#ll-sharing-bar')
+  if (bar) bar.hidden = !props.sharing
   root.classList.toggle('sk-loading', Boolean(props.loading))
 })
 
@@ -87,6 +98,7 @@ onUnmounted(() => {
 <template>
   <div ref="frame" class="locallink-original-frame" @click="windowClick" @pointerdown="windowDrag" v-html="originalBody"></div>
   <template v-if="ready">
+    <Teleport v-if="$slots.shareBar" to="#ll-sharing-bar"><slot name="shareBar" /></Teleport>
     <Teleport v-if="$slots.navigation" to="#left-sidebar-container"><slot name="navigation" /></Teleport>
     <Teleport v-if="$slots.devices" to="#middle-sidebar-container"><slot name="devices" /></Teleport>
     <Teleport v-if="$slots.conversation" to="#chat-container"><slot name="conversation" /></Teleport>

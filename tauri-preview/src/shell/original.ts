@@ -17,6 +17,7 @@ const stylesheets = [...parsed.querySelectorAll<HTMLLinkElement>('link[rel="styl
 export const originalBody = (() => {
   // Vue owns the new page logic. Keep the original layout, overlays and loading skeleton.
   parsed.body.querySelectorAll('script').forEach(script => script.remove())
+  parsed.body.querySelector('#ll-sharing-bar')?.replaceChildren()
   return parsed.body.innerHTML
 })()
 

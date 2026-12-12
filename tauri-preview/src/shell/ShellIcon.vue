@@ -3,12 +3,14 @@ import {
   ArrowDown, Check, CheckCheck, ChevronsLeft, CircleAlert, Clock3, Copy, File, Files,
   FolderOpen, FolderPlus, Globe, Info, Laptop, Monitor, MonitorSmartphone, QrCode, RefreshCw,
   RotateCcw, Search, Send, Server, ShieldCheck, Smartphone, Star, Tablet, TriangleAlert, Users, X,
+  ArrowLeftRight, FolderDown, Network, Palette, Settings, SlidersHorizontal, Square,
 } from '../../../desktop/node_modules/lucide'
 
 const icons = {
   ArrowDown, Check, CheckCheck, ChevronsLeft, CircleAlert, Clock3, Copy, File, Files,
   FolderOpen, FolderPlus, Globe, Info, Laptop, Monitor, MonitorSmartphone, QrCode, RefreshCw,
   RotateCcw, Search, Send, Server, ShieldCheck, Smartphone, Star, Tablet, TriangleAlert, Users, X,
+  ArrowLeftRight, FolderDown, Network, Palette, Settings, SlidersHorizontal, Square,
 }
 defineProps<{ name: keyof typeof icons }>()
 </script>

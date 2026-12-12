@@ -23,6 +23,7 @@ const connecting = ref(false)
 const connectError = ref('')
 const detailsDialog = ref<HTMLDialogElement>()
 const details = ref<DeviceEntry>()
+const currentDetails = computed(() => known.value.find(device => device.userId === details.value?.userId) ?? details.value)
 const alias = ref('')
 const type = ref('unknown')
 const editing = ref(false)
@@ -151,6 +152,23 @@ async function connect() {
   }
 }
 
+async function changeTrust(action: 'pair' | 'auto' | 'revoke') {
+  const device = currentDetails.value
+  if (!device || editing.value) return
+  editing.value = true
+  editError.value = ''
+  try {
+    if (action === 'pair') await desktop.pair(device.userId)
+    else if (action === 'revoke') await desktop.setTrust(device.userId, undefined, true)
+    else await desktop.setTrust(device.userId, !device.trust.autoReceive)
+    emit('view', await desktop.snapshot())
+  } catch (error) {
+    editError.value = String(error)
+  } finally {
+    editing.value = false
+  }
+}
+
 function edit(device: DeviceEntry) {
   if (editing.value) return
   details.value = device
@@ -188,6 +206,7 @@ async function favorite(device: DeviceEntry) {
   }
 }
 
+defineExpose({ openConnect, edit })
 const copyStatus = ref('')
 async function copyEndpoint(endpoint: string) {
   try {
@@ -299,6 +318,17 @@ async function copyEndpoint(endpoint: string) {
           <option value="laptop">{{ t('s36') }}</option>
           <option value="tablet">{{ t('s37') }}</option>
         </select>
+        <section v-if="currentDetails?.localLinkClient" class="ll-device-trust">
+          <h3>{{ say('裝置信任', '设备信任', 'Device trust') }}</h3>
+          <button v-if="!currentDetails.trust.paired" type="button" :disabled="editing || !isNearby(currentDetails)" @click="changeTrust('pair')">
+            {{ say('配對裝置', '配对设备', 'Pair device') }}
+          </button>
+          <template v-else>
+            <label><input type="checkbox" :checked="currentDetails.trust.autoReceive" :disabled="editing" @change="changeTrust('auto')">
+              {{ say('自動接收', '自动接收', 'Receive automatically') }}</label>
+            <button type="button" :disabled="editing" @click="changeTrust('revoke')">{{ say('移除信任', '移除信任', 'Remove trust') }}</button>
+          </template>
+        </section>
         <p role="alert">{{ editError }}</p>
         <div class="ll-device-actions">
           <button type="button" :disabled="editing" @click="detailsDialog?.close()">{{ t('s28') }}</button>

@@ -7,6 +7,7 @@ export interface ShellPreferences {
   networkSettings?: Settings
   uiState?: Settings
   'locallink.language'?: Locale
+  'locallink.largeTransferGB'?: number
 }
 
 export interface ShellBootstrap {
@@ -36,6 +37,7 @@ function objectSetting(key: string): Settings | undefined {
 export async function readShellBootstrap(): Promise<ShellBootstrap> {
   if (!hasElectronShell) return invoke('shell_bootstrap')
   const language = electron.dbGetSetting('locallink.language', 'en')
+  const limit = electron.dbGetSetting('locallink.largeTransferGB', undefined)
   return {
     platform: electron.platform,
     version: electron.getAppVersion(),
@@ -44,6 +46,7 @@ export async function readShellBootstrap(): Promise<ShellBootstrap> {
       networkSettings: objectSetting('networkSettings'),
       uiState: objectSetting('uiState'),
       'locallink.language': language === 'zh-Hans' || language === 'zh-Hant' ? language : 'en',
+      'locallink.largeTransferGB': typeof limit === 'number' ? limit : undefined,
     },
   }
 }

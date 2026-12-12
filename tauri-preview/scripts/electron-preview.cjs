@@ -178,7 +178,7 @@ app.whenReady().then(async () => {
         !Array.isArray(paths) || !paths.every(item => typeof item === 'string' && path.isAbsolute(item))) return;
     window.webContents.send('preview:files-dropped', remember(paths));
   });
-  await window.loadFile(path.join(root, 'dist/index.html'));
+  await window.loadFile(path.join(root, '.build/electron-renderer/electron-preview.html'));
 }).catch(error => {
   console.error(error);
   app.exit(1);

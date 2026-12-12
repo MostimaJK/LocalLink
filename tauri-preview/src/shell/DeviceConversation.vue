@@ -10,9 +10,9 @@ import { activeTransfer } from './transfer-ui'
 
 type Draft = { text: string; paths: string[]; query: string; offset: number; scroll: number; follow: boolean }
 const props = withDefaults(defineProps<{
-  peer: DeviceEntry; transfers: TransferRecord[]; offers: TransferOffer[]; locale: Locale; enterToSend?: boolean
-}>(), { enterToSend: true })
-const emit = defineEmits<{ changed: []; details: [device: DeviceEntry]; windowError: [error: unknown] }>()
+  peer: DeviceEntry; transfers: TransferRecord[]; offers: TransferOffer[]; locale: Locale; enterToSend?: boolean; enabled?: boolean
+}>(), { enterToSend: true, enabled: true })
+const emit = defineEmits<{ changed: []; details: [device: DeviceEntry]; search: [peerId: string]; windowError: [error: unknown] }>()
 const drafts = reactive(new Map<string, Draft>())
 const errors = reactive(new Map<string, string>())
 const operations = reactive(new Set<string>())
@@ -229,7 +229,7 @@ let disposed = false
 onMounted(async () => {
   try {
     const release = await desktop.onFilesDropped(paths => {
-      if (!canSend.value) return
+      if (!props.enabled || !canSend.value) return
       draft.value.paths = [...new Set([...draft.value.paths, ...paths])]
     })
     if (disposed) release()
@@ -320,6 +320,8 @@ onUnmounted(() => {
           :disabled="sending || !canSend" @click="chooseFiles()"><ShellIcon name="File" /></button>
         <button type="button" class="ll-icon-button" id="ll-send-folder" :aria-label="say('傳送資料夾', '发送文件夹', 'Send folder')"
           :disabled="sending || !canSend" @click="chooseFiles(true)"><ShellIcon name="FolderPlus" /></button>
+        <button type="button" class="ll-icon-button" id="ll-search-local" :aria-label="say('搜尋本機檔案', '搜索本机文件', 'Search local files')"
+          :disabled="sending || !canSend" @click="emit('search', peerId)"><ShellIcon name="Search" /></button>
         <textarea id="ll-message-input" rows="1" maxlength="65000" v-model="draft.text"
           :placeholder="canSend ? say('輸入文字、連結，或拖入檔案', '输入文字、链接，或拖入文件', 'Write text, a link, or drop files')
             : say('裝置離線，仍可查看記錄', '设备离线，仍可查看记录', 'Offline — saved history is available')"

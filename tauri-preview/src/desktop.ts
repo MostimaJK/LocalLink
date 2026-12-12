@@ -18,13 +18,29 @@ export interface DeviceEntry {
   metadata?: DeviceMetadata
 }
 
+export interface SharedBrowserFile {
+  id: string
+  name: string
+  time?: number
+  size: number
+  sender?: number
+  ready?: boolean
+  saved?: boolean
+  saveFailed?: boolean
+  host?: boolean
+}
+
 export interface BrowserShare {
   roomId: string
   url: string | null
   code: string | null
   pairedCount: number
+  multiple?: boolean
+  paired?: boolean
+  files?: SharedBrowserFile[]
+  sharedFiles?: SharedBrowserFile[]
   members?: { number: number; platform: string }[]
-  messages: { id: string; sender: number; text: string }[]
+  messages: { id: string; sender: number; text: string; time?: number }[]
 }
 
 import { invoke as invokeTauri } from '@tauri-apps/api/core'
@@ -103,10 +119,12 @@ export interface PreviewDesktop {
   startShare(address: string, allowHttp: boolean, multiple: boolean): Promise<PreviewSnapshot>
   stopShare(): Promise<PreviewSnapshot>
   shareAdd(roomId: string, paths: string[]): Promise<unknown>
+  shareRetrySave(roomId: string, id: string): Promise<boolean>
   shareMessage(roomId: string, text: string): Promise<boolean>
   importProfile(): Promise<{ transfers: number; restartRequired: boolean } | null>
   deviceHistory(filters: { peerId: string; from?: number; to?: number; expected?: HistoryCounts }): Promise<HistoryCounts & { changed?: boolean; deleted?: number }>
   openReceivedFolder(): Promise<void>
+  changeReceiveDirectory(path?: string): Promise<string | null>
   chooseSearchFolder(): Promise<string | null>
   setSearchIndex(enabled: boolean): Promise<void>
   searchLocal(query: string): Promise<{ results: SearchResult[]; engine: string; partial: boolean }>
@@ -150,10 +168,12 @@ export const desktop: PreviewDesktop = {
   startShare: (address, allowHttp, multiple) => invoke('start_share', { address, allowHttp, multiple }),
   stopShare: () => invoke('stop_share'),
   shareAdd: (roomId, paths) => invoke('share_add', { roomId, paths }),
+  shareRetrySave: (roomId, id) => invoke('share_retry_save', { roomId, id }),
   shareMessage: (roomId, text) => invoke('share_message', { roomId, text }),
   importProfile: () => invoke('import_profile'),
   deviceHistory: filters => invoke('device_history', { filters }),
   openReceivedFolder: () => invoke('open_received_folder'),
+  changeReceiveDirectory: path => invoke('change_receive_directory', { path }),
   chooseSearchFolder: () => invoke('choose_search_folder'),
   setSearchIndex: enabled => invoke('set_search_index', { enabled }),
   searchLocal: query => invoke('search_local', { query }),

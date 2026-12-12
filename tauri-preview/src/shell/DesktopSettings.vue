@@ -1,0 +1,214 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { desktop, type PreviewSnapshot } from '../desktop'
+import type { Locale, ShellPreferences } from './bridge'
+import { saveShellPreference } from './bridge'
+import { label, words } from './labels'
+import ShellIcon from './ShellIcon.vue'
+import { size } from './transfer-ui'
+
+const props = defineProps<{ preferences: ShellPreferences; view: PreviewSnapshot; locale: Locale; version: string }>()
+const emit = defineEmits<{ preference: [key: keyof ShellPreferences, value: NonNullable<ShellPreferences[keyof ShellPreferences]>]; changed: []; view: [view: PreviewSnapshot] }>()
+const dialog = ref<HTMLDialogElement>()
+const tab = ref('account')
+const directory = ref('')
+const limit = ref(10)
+const busy = ref(false)
+const message = ref('')
+const say = (tw: string, cn: string, en: string) => words(props.locale, tw, cn, en)
+const t = (key: string) => label(props.locale, key)
+const tabs = computed(() => [
+  { name: 'account', icon: 'SlidersHorizontal' as const, title: say('通用', '通用', 'General') },
+  { name: 'everything', icon: 'Search' as const, title: 'Everything' },
+  { name: 'appearance', icon: 'Palette' as const, title: t('s2') },
+  { name: 'advanced', icon: 'Network' as const, title: say('診斷', '诊断', 'Diagnostics') },
+  { name: 'about', icon: 'Info' as const, title: t('s8') },
+])
+const themes = computed(() => [
+  ['light', say('淺色', '浅色', 'Light')], ['dark', say('深色', '深色', 'Dark')],
+  ['system', say('跟隨系統', '跟随系统', 'System')], ['dark-purple', 'Dark Purple'],
+  ['midnight', 'Midnight'], ['sunset', 'Sunset'], ['nord', 'Nord'], ['seasonal', say('季節', '季节', 'Seasonal')],
+  ['custom', say('自訂', '自定义', 'Custom')],
+])
+watch(() => props.view.receiveDir, value => { directory.value = value }, { immediate: true })
+watch(() => props.preferences['locallink.largeTransferGB'], value => { limit.value = value ?? 10 }, { immediate: true })
+
+function open() {
+  message.value = ''
+  dialog.value?.showModal()
+}
+async function act(action: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  message.value = ''
+  try { await action() }
+  catch (error) { message.value = String(error) }
+  finally { busy.value = false }
+}
+function store<K extends keyof ShellPreferences>(key: K, value: NonNullable<ShellPreferences[K]>) {
+  void act(async () => {
+    await saveShellPreference(key, value)
+    emit('preference', key, value)
+  })
+}
+function appearance(key: string, value: unknown) {
+  store('settings', { ...props.preferences.settings, [key]: value })
+}
+function receiveFolder(path?: string) {
+  void act(async () => {
+    const changed = await desktop.changeReceiveDirectory(path)
+    if (changed) {
+      directory.value = changed
+      emit('changed')
+    }
+  })
+}
+function searchFolder() {
+  void act(async () => {
+    if (await desktop.chooseSearchFolder()) emit('changed')
+  })
+}
+function searchIndex(event: Event) {
+  const enabled = (event.target as HTMLInputElement).checked
+  void act(async () => { await desktop.setSearchIndex(enabled); emit('changed') })
+}
+function importProfile() {
+  void act(async () => {
+    if (await desktop.importProfile()) emit('changed')
+  })
+}
+
+defineExpose({ open })
+</script>
+
+<template>
+  <dialog id="settings-overlay" ref="dialog" aria-labelledby="settings-heading">
+    <div class="ll-settings-window">
+      <nav class="settings-rail">
+        <div class="settings-rail-head"><h2 id="settings-heading">{{ t('s0') }}</h2></div>
+        <div class="settings-tabs">
+          <button v-for="item in tabs" :key="item.name" class="settings-tab" type="button" :data-tab="item.name"
+            :class="{ active: tab === item.name }" @click="tab = item.name">
+            <ShellIcon :name="item.icon" /><span>{{ item.title }}</span>
+          </button>
+        </div>
+      </nav>
+      <div id="settings-content">
+        <p v-if="message" class="settings-error" role="status">{{ message }}</p>
+        <template v-if="tab === 'account'">
+          <section class="ll-settings-card">
+            <div class="ll-settings-card-head"><ShellIcon name="SlidersHorizontal" />{{ say('通用', '通用', 'General') }}</div>
+            <div class="ll-settings-card-body">
+              <label class="ll-setting-row">{{ say('語言', '语言', 'Language') }}
+                <select aria-label="Language" :value="locale" :disabled="busy" @change="store('locallink.language', ($event.target as HTMLSelectElement).value as Locale)">
+                  <option value="en">English</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option>
+                </select>
+              </label>
+              <dl><dt>{{ t('s1') }}</dt><dd>{{ view.alias }}</dd></dl>
+            </div>
+          </section>
+          <section class="ll-settings-card">
+            <div class="ll-settings-card-head"><ShellIcon name="FolderDown" />{{ say('接收選項', '接收选项', 'Receiving options') }}</div>
+            <div class="ll-settings-card-body">
+              <form class="ll-path-form" @submit.prevent="receiveFolder(directory.trim())">
+                <label for="ll-receive-path">{{ say('儲存位置', '保存位置', 'Save location') }}</label>
+                <input id="ll-receive-path" v-model="directory" required spellcheck="false">
+                <div class="ll-file-actions">
+                  <button type="button" :disabled="busy" @click="receiveFolder()">{{ say('變更資料夾', '更改目录', 'Change folder') }}</button>
+                  <button v-if="directory.trim() !== view.receiveDir" type="submit" :disabled="busy">{{ say('儲存', '保存', 'Save') }}</button>
+                </div>
+              </form>
+              <form class="ll-setting-row" @submit.prevent="store('locallink.largeTransferGB', limit)">
+                <label for="ll-large-transfer">{{ say('大檔案確認門檻 (GB)', '大文件确认门槛 (GB)', 'Large transfer confirmation threshold (GB)') }}</label>
+                <input id="ll-large-transfer" v-model.number="limit" type="number" min="0.001" step="any" required>
+                <button type="submit" :disabled="busy">{{ say('儲存', '保存', 'Save') }}</button>
+              </form>
+            </div>
+          </section>
+          <section v-if="!view.profileImported" class="ll-settings-card">
+            <div class="ll-settings-card-head"><ShellIcon name="Files" />{{ say('舊版資料', '旧版数据', 'Previous version data') }}</div>
+            <div class="ll-settings-card-body">
+              <p v-if="view.restartRequired" role="status">{{ say('已複製設定，重新啟動後將載入。', '已复制设置，重启后将加载。', 'Profile copied. Restart LocalLink to use it.') }}</p>
+              <button v-else class="ll-primary-button" type="button" :disabled="busy" @click="importProfile">{{ say('匯入 Electron 設定', '导入 Electron 配置', 'Import Electron profile') }}</button>
+            </div>
+          </section>
+        </template>
+        <section v-else-if="tab === 'everything'" class="ll-settings-card">
+          <div class="ll-settings-card-head"><ShellIcon name="Search" />Everything</div>
+          <div class="ll-settings-card-body">
+            <label class="ll-setting-row">{{ say('使用 Everything 索引', '使用 Everything 索引', 'Use the Everything index') }}
+              <input type="checkbox" role="switch" class="ll-switch" :checked="view.searchIndex" :disabled="busy" @change="searchIndex">
+            </label>
+            <dl><dt>{{ say('搜尋資料夾', '搜索文件夹', 'Search folder') }}</dt><dd>{{ view.searchFolder }}</dd></dl>
+            <button type="button" :disabled="busy" @click="searchFolder">{{ say('選擇搜尋資料夾', '选择搜索文件夹', 'Choose search folder') }}</button>
+          </div>
+        </section>
+        <section v-else-if="tab === 'appearance'" class="ll-settings-card">
+          <div class="ll-settings-card-head"><ShellIcon name="Palette" />{{ t('s2') }}</div>
+          <div class="ll-settings-card-body">
+            <label class="ll-setting-row">{{ say('佈景主題', '主题', 'Theme') }}
+              <select aria-label="Theme" :value="preferences.settings?.theme ?? 'dark'" :disabled="busy"
+                @change="appearance('theme', ($event.target as HTMLSelectElement).value)">
+                <option v-for="[key, name] in themes" :key="key" :value="key">{{ name }}</option>
+              </select>
+            </label>
+            <label class="ll-setting-row">{{ say('新外觀', '新外观', 'New look') }}
+              <input type="checkbox" role="switch" class="ll-switch" :checked="preferences.settings?.newUI === true" :disabled="busy"
+                @change="appearance('newUI', ($event.target as HTMLInputElement).checked)">
+            </label>
+            <label class="ll-setting-row">{{ say('按 Enter 傳送', '按 Enter 发送', 'Press Enter to send') }}
+              <input type="checkbox" role="switch" class="ll-switch" :checked="preferences.settings?.enterToSend !== false" :disabled="busy"
+                @change="appearance('enterToSend', ($event.target as HTMLInputElement).checked)">
+            </label>
+            <label class="ll-setting-row">{{ say('減少動態效果', '减少动态效果', 'Reduce motion') }}
+              <input type="checkbox" role="switch" class="ll-switch" :checked="preferences.settings?.reduceMotion === true" :disabled="busy"
+                @change="appearance('reduceMotion', ($event.target as HTMLInputElement).checked)">
+            </label>
+          </div>
+        </section>
+        <section v-else-if="tab === 'advanced'" class="ll-settings-card">
+          <div class="ll-settings-card-head"><ShellIcon name="Network" />{{ say('診斷', '诊断', 'Diagnostics') }}</div>
+          <div class="ll-settings-card-body">
+            <dl><dt>{{ say('本機連線位址', '本机连接地址', 'This computer’s connection addresses') }}</dt>
+              <dd v-for="ip in view.shareAddresses" :key="ip"><code class="selectable">{{ ip }}:{{ view.port }}</code></dd>
+            </dl>
+            <p v-if="view.warning" role="status">{{ view.warning }}</p>
+            <button type="button" :disabled="busy" @click="act(async () => emit('view', await desktop.rediscover()))">
+              {{ say('重新搜尋裝置', '刷新设备', 'Refresh devices') }}
+            </button>
+          </div>
+        </section>
+        <section v-else class="ll-settings-card">
+          <div class="ll-settings-card-head"><ShellIcon name="Info" />LocalLink {{ version }}</div>
+          <div class="ll-settings-card-body">
+            <button v-if="desktop.canUpdate" type="button" :disabled="busy || view.update.downloading"
+              @click="act(async () => emit('view', await desktop.checkUpdate()))">{{ say('檢查更新', '检查更新', 'Check for updates') }}</button>
+            <p v-if="view.update.error" role="status">{{ view.update.error }}</p>
+            <p v-else-if="view.update.checked && !view.update.version" role="status">{{ say('目前是最新版本', '当前已是最新版本', 'You are up to date') }}</p>
+            <p v-if="view.update.version">{{ view.update.version }} · {{ size(view.update.size, locale) }}</p>
+            <progress v-if="view.update.downloading" :value="view.update.downloaded ?? 0" :max="view.update.size || 1"></progress>
+            <button v-if="view.update.version && !view.update.downloading && !view.update.ready" type="button" :disabled="busy"
+              @click="act(async () => { await desktop.downloadUpdate(); emit('changed') })">{{ say('下載更新', '下载更新', 'Download update') }}</button>
+            <button v-if="view.update.ready" type="button" :disabled="busy" @click="act(desktop.applyUpdate)">
+              {{ say('更新並重新啟動', '更新并重启', 'Update and restart') }}
+            </button>
+          </div>
+        </section>
+      </div>
+      <button id="btn-close-settings" type="button" class="ll-dialog-close" :title="t('s9')" :aria-label="t('s9')" @click="dialog?.close()">
+        <ShellIcon name="X" />
+      </button>
+    </div>
+  </dialog>
+</template>
+
+<style scoped>
+#settings-overlay { margin: auto; padding:0; border:0; background:transparent; color:var(--text-primary); max-width:100vw; max-height:100vh; }
+#settings-overlay::backdrop { background: rgba(0,0,0,.55); }
+.ll-settings-window { width:800px; height:600px; background:var(--bg-surface); border-radius:var(--radius-lg); display:flex; overflow:hidden; box-shadow:var(--shadow-xl); border:1px solid var(--border-subtle); }
+.settings-rail { width:240px; flex-shrink:0; background:var(--bg-base); padding:24px; border-right:1px solid var(--border-subtle); display:flex; flex-direction:column; }
+#settings-heading { font-family:var(--font-display); font-size:20px; margin-bottom:24px; color:var(--text-primary); font-weight:bold; }
+.settings-tabs { display:flex; flex-direction:column; gap:8px; }
+#settings-content { flex:1; padding:32px; overflow-y:auto; background:var(--bg-surface); }
+.settings-error { margin-bottom:12px; color:var(--accent-danger); overflow-wrap:anywhere; }
+</style>

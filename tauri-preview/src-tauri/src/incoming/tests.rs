@@ -182,6 +182,29 @@ async fn desktop_boot_uses_rust_for_pairing_trusted_text_and_file_receives() {
     listener.stop().await;
 }
 
+#[test]
+fn persists_configured_receive_directory_and_confirmation_threshold() {
+    let fixture = Fixture::new();
+    let database = fixture.0.join("preview.sqlite");
+    let receive = Receiver::new(fixture.0.join("old-inbox"), Value::Null, &database).unwrap();
+    assert!(receive.change_directory(std::path::Path::new("relative")).is_err());
+    let target = fixture.0.join("新收件");
+    assert_eq!(receive.change_directory(&target).unwrap(), target);
+    assert_eq!(receive.directory(), target.canonicalize().unwrap());
+    receive.save_shell_preference("locallink.largeTransferGB", json!(0.5)).unwrap();
+    let peer = "localsend:paired-fixture";
+    receive.commit_pair(peer, "Fixture").unwrap();
+    receive.change_trust(peer, Some(true), false).unwrap();
+    assert_eq!(receive.store.receive_policy(peer, 500_000_001, true).unwrap(), (false, true, Some(0.5)));
+    assert_eq!(receive.store.receive_policy(peer, 500_000_000, true).unwrap(), (true, true, None));
+    drop(receive);
+
+    let restarted = Receiver::new(fixture.0.join("old-inbox"), Value::Null, &database).unwrap();
+    let path = restarted.setting("locallink.receiveDir").unwrap().unwrap();
+    assert_eq!(PathBuf::from(path.as_str().unwrap()), target.canonicalize().unwrap());
+    assert_eq!(restarted.shell_preferences().unwrap()["locallink.largeTransferGB"], 0.5);
+}
+
 #[tokio::test]
 async fn native_receiver_rejects_bad_hash_and_retires_cancelled_or_declined_sessions() {
     let fixture = Fixture::new();

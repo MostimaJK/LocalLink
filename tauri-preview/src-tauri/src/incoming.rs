@@ -237,7 +237,7 @@ impl Receiver {
     }
 
     pub fn setting(&self, key: &str) -> Result<Option<Value>, String> {
-        self.store.setting(key)
+        self.store.live_preference(key)
     }
 
     pub fn transfer_rows(&self, filters: TransferFilters, active: &[Value]) -> Result<Value, String> {
@@ -278,6 +278,17 @@ impl Receiver {
 
     pub fn save_outgoing(&self, records: &[crate::file_send::Record]) -> Result<(), String> {
         self.store.save_outgoing(records)
+    }
+
+    pub fn change_directory(&self, directory: &std::path::Path) -> Result<PathBuf, String> {
+        if !directory.is_absolute() {
+            return Err("Enter an absolute receive directory".to_owned());
+        }
+        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let directory = directory.canonicalize().map_err(|error| error.to_string())?;
+        self.store.save_receive_directory(&directory)?;
+        *self.root.lock().expect("receive root") = directory.clone();
+        Ok(dunce::simplified(&directory).to_path_buf())
     }
 
     pub fn directory(&self) -> PathBuf {

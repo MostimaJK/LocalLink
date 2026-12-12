@@ -47,9 +47,13 @@ try {
   assert.ok(browser, 'the packaged WebView did not start')
   const pages = browser.contexts()[0]
   const page = pages.pages()[0] || await pages.waitForEvent('page', { timeout: 10000 })
-  await page.getByRole('heading', { name: 'Devices', exact: true }).waitFor()
-  await page.getByText('Received files', { exact: true }).waitFor({ timeout: 20000 })
-  assert.equal(await page.getByRole('button', { name: 'Send', exact: true }).isEnabled(), false)
+  await page.locator('#home-connect-device').waitFor({ timeout: 20000 })
+  await page.locator('#btn-nav-settings').click()
+  const receiveDirectory = page.locator('#ll-receive-path')
+  await receiveDirectory.waitFor()
+  const destination = await receiveDirectory.inputValue()
+  assert.ok(destination, 'the Windows receive directory is visible in Settings')
+  await page.locator('#btn-close-settings').click()
   const readyMs = Math.round(performance.now() - start)
 
   await mkdir(fixture, { recursive: true })
@@ -60,8 +64,9 @@ try {
     port: 0, discovery: false, alias: () => 'Smoke peer', accept: async () => true,
   })
   await transport.start()
-  await page.getByRole('textbox', { name: 'Device IPv4 address' }).fill('127.0.0.1:' + transport.port)
-  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.locator('#home-connect-device').click()
+  await page.locator('#ll-device-address').fill('127.0.0.1:' + transport.port)
+  await page.locator('#ll-connect-submit').click()
   await page.getByRole('button', { name: /Smoke peer/ }).waitFor()
   const target = [...transport.peers.values()][0]
   assert.ok(target, 'packaged app registered with the existing LocalSend peer')
@@ -74,21 +79,19 @@ try {
   sending.catch(() => {})
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await sending
-  const destination = await page.locator('footer').evaluate(footer =>
-    Array.from(footer.childNodes).filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim()
-  )
   received = path.join(destination, filename)
   assert.deepEqual(await readFile(received), bytes)
-  await page.getByRole('button', { name: 'Browser share', exact: true }).click()
-  const networkSelect = page.getByRole('combobox', { name: 'Network address' })
-  if (await networkSelect.locator('option').count() > 1) {
-    await networkSelect.selectOption({ index: 1 })
-    const httpPermission = page.getByRole('checkbox', { name: /Allow unencrypted HTTP/ })
-    if (await httpPermission.isVisible()) await httpPermission.check()
-    await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.locator('#btn-nav-storage').click()
+  await page.locator('.ll-center[data-mode=received]').getByText(filename, { exact: true }).waitFor()
+  await page.locator('#btn-nav-dms').click()
+  await page.locator('#home-phone-share').click()
+  const networkSelect = page.locator('#ll-share-address')
+  if (await networkSelect.locator('option').count()) {
+    await page.locator('.share-start').click()
+    await page.locator('#ll-browser-share .share-pin b').waitFor()
     await page.getByRole('img', { name: 'Scan to open the LocalLink browser share' }).waitFor()
-    await page.getByRole('button', { name: 'End share' }).click()
-    await page.getByRole('button', { name: 'Start', exact: true }).waitFor()
+    await page.locator('.share-stop').click()
+    await page.locator('.share-start').waitFor()
   }
   console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length }))
 } finally {

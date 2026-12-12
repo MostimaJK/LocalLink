@@ -428,6 +428,23 @@ async fn open_received_folder(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn change_receive_directory(app: AppHandle, path: Option<PathBuf>) -> Result<Option<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = match path {
+            Some(path) => path,
+            None => match app.dialog().file().blocking_pick_folder().and_then(|chosen| chosen.into_path().ok()) {
+                Some(path) => path,
+                None => return Ok(None),
+            },
+        };
+        let _shared = app.state::<browser_share::Shares>().pause()?;
+        let receiver = app.state::<Arc<incoming::Receiver>>();
+        let _paused = receiver.pause()?;
+        receiver.change_directory(&path).map(Some)
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn choose_search_folder(app: AppHandle) -> Result<Option<PathBuf>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         match app.dialog().file().blocking_pick_folder().and_then(|folder| folder.into_path().ok()) {
@@ -762,7 +779,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, recycle_received_files, open_transfer_file, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

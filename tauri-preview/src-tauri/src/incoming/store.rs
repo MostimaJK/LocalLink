@@ -55,7 +55,7 @@ impl Store {
     pub fn receive_policy(&self, peer: &str, bytes: u64, proven: bool) -> Result<(bool, bool, Option<f64>), String> {
         let current = self.current.lock().map_err(error)?;
         let trust = if proven { self.trust(&current, peer)? } else { Value::Null };
-        let limit = self.setting("locallink.largeTransferGB")?
+        let limit = self.preference(&current, "locallink.largeTransferGB")?
             .or(self.setting("locallink.largeTransferGiB")?)
             .and_then(|value| value.as_f64()).filter(|number| number.is_finite() && *number > 0.0)
             .unwrap_or(10.0);

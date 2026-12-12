@@ -10,9 +10,9 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "LocalLink", "width": 1040, "height": 720, "minWidth": 700 }],
+    "windows": [{ "label": "main", "title": "LocalLink", "width": 1040, "height": 720, "minWidth": 700, "decorations": false }],
     "security": {
-      "csp": "default-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:",
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; img-src 'self' data:",
       "capabilities": ["preview"]
     }
   },
