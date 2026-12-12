@@ -168,6 +168,30 @@ test('preview worker transfers in both directions with the existing transport', 
     assert.equal(deleted.deleted, counts.total);
     assert.equal((await request('device_history', { peerId: existingPeerId })).total, 0);
     assert.deepEqual(await fs.readFile(path.join(state.receiveDir, 'from-electron.bin')), returning);
+
+    assert.equal(await request('begin_native_send', { peerId: existingPeerId }), null);
+    const legacyInfo = transport.info.bind(transport);
+    transport.info = () => {
+      const info = legacyInfo();
+      delete info.locallink;
+      return info;
+    };
+    await request('discover', { address: '127.0.0.1:' + info.port });
+    const native = await request('begin_native_send', { peerId: existingPeerId });
+    assert.equal(native.target.fingerprint, info.fingerprint);
+    await request('begin_native_send', { peerId: existingPeerId }, /already running/);
+    if (process.platform === 'win32') await request('begin_update', {}, /Finish active transfers/);
+    await request('finish_native_send', {
+      jobId: native.jobId,
+      error: 'Transfer fixture declined',
+      records: [{
+        id: native.jobId, peerId: existingPeerId, direction: 'outgoing', status: 'failed',
+        path: source, name: 'native-fixture.bin', startedAt: Date.now(),
+      }],
+    });
+    assert.deepEqual(await request('retry_source', { id: native.jobId }), {
+      peerId: existingPeerId, path: source, name: 'native-fixture.bin',
+    });
   } finally {
     transport.stop();
     child.stdin.end();

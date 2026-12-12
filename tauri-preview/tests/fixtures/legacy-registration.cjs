@@ -1,11 +1,22 @@
 'use strict';
 
+const path = require('node:path');
 const { LocalSend } = require('../../../desktop/src/js/network/localsend.js');
 const discoveryPort = Number(process.argv[3]) || 0;
 let ready = false;
+const sendMode = process.argv[4];
 const transport = new LocalSend({
   alias: () => 'LocalLink 1.2.3 fixture',
   dataDir: process.argv[2],
+  receiveDir: path.join(process.argv[2], 'received'),
+  accept: async () => {
+    process.stdout.write(JSON.stringify({ offered: true }) + '\n');
+    if (sendMode === 'hold') return new Promise(() => {});
+    return sendMode === 'accept';
+  },
+  result: record => {
+    if (record.status === 'received') process.stdout.write(JSON.stringify({ received: record.path }) + '\n');
+  },
   port: 0,
   discovery: discoveryPort !== 0,
   discoveryPort,

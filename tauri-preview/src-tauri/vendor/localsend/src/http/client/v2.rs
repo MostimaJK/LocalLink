@@ -10,6 +10,17 @@ use reqwest::{Response, StatusCode};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
+async fn bounded_json<T: serde::de::DeserializeOwned>(mut response: Response, limit: usize) -> Result<T, ClientError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(anyhow::anyhow!("LocalSend response is too large").into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
 /// HTTP client for LocalSend Protocol v2.2.
 pub struct LsHttpClientV2 {
     client: reqwest::Client,
@@ -37,6 +48,19 @@ impl LsHttpClientV2 {
     ) -> Result<Self, ClientError> {
         Ok(Self {
             client: super::create_reqwest_client(private_key, cert, expected_fingerprint, timeout)?,
+        })
+    }
+
+    /// Creates a pinned client for transfers over the selected local interface.
+    pub fn for_file_transfer(
+        private_key: &str,
+        cert: &str,
+        expected_fingerprint: String,
+        local_address: Option<std::net::IpAddr>,
+    ) -> Result<Self, ClientError> {
+        Ok(Self {
+            client: super::build_reqwest_client(private_key, cert, Some(expected_fingerprint), None,
+                Some(super::PINNED_CONNECT_TIMEOUT), local_address)?,
         })
     }
 
@@ -99,7 +123,7 @@ impl LsHttpClientV2 {
         }
         .to_string();
 
-        let mut res = self
+        let res = self
             .client
             .post(&url)
             .header("Content-Type", "application/json")
@@ -122,14 +146,7 @@ impl LsHttpClientV2 {
             _ => (None, None),
         };
 
-        let mut bytes = Vec::new();
-        while let Some(chunk) = res.chunk().await? {
-            if bytes.len().saturating_add(chunk.len()) > 1024 * 1024 {
-                return Err(anyhow::anyhow!("Registration response is too large").into());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let body = serde_json::from_slice::<R>(&bytes)?;
+        let body = bounded_json::<R>(res, 1024 * 1024).await?;
 
         Ok(ResultWithPublicKey {
             public_key,
@@ -209,8 +226,11 @@ impl LsHttpClientV2 {
 
             let status = res.status();
 
-            if status.as_u16() >= 400 {
-                return res.into_error().await;
+            if status != StatusCode::OK && status != StatusCode::NO_CONTENT {
+                return Err(ClientError::StatusCode(crate::http::StatusCodeError {
+                    status: status.as_u16(),
+                    message: None,
+                }));
             }
 
             if status == StatusCode::NO_CONTENT {
@@ -220,7 +240,7 @@ impl LsHttpClientV2 {
                 });
             }
 
-            let body = res.json::<PrepareUploadResponseDtoV2>().await?;
+            let body = bounded_json::<PrepareUploadResponseDtoV2>(res, 32 * 1024 * 1024).await?;
 
             Ok(PrepareUploadResultV2 {
                 status_code: status.as_u16(),
@@ -270,6 +290,23 @@ impl LsHttpClientV2 {
         body: reqwest::Body,
         cancel: CancellationToken,
     ) -> Result<(), ClientError> {
+        self.upload_with_length(protocol, ip, port, public_key, session_id, file_id, token, body, None, cancel).await
+    }
+
+    /// Uploads a stream with a known content length for older receivers.
+    pub async fn upload_with_length(
+        &self,
+        protocol: ProtocolType,
+        ip: &str,
+        port: u16,
+        public_key: Option<String>,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+        body: reqwest::Body,
+        content_length: Option<u64>,
+        cancel: CancellationToken,
+    ) -> Result<(), ClientError> {
         let url = TargetUrl {
             version: ApiVersion::V2,
             protocol: protocol.as_str(),
@@ -286,14 +323,21 @@ impl LsHttpClientV2 {
 
         // Cancellation must also cover reading an error body.
         let response = async {
-            let res = self.client.post(&url).body(body).send().await?;
+            let mut request = self.client.post(&url).body(body);
+            if let Some(length) = content_length {
+                request = request.header("Content-Length", length);
+            }
+            let res = request.send().await?;
 
             if protocol == ProtocolType::Https {
                 super::verify_cert_from_res(&res, public_key)?;
             }
 
             if res.status() != StatusCode::OK {
-                return res.into_error().await;
+                return Err(ClientError::StatusCode(crate::http::StatusCodeError {
+                    status: res.status().as_u16(),
+                    message: None,
+                }));
             }
 
             Ok(())

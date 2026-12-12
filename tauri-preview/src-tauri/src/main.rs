@@ -3,6 +3,7 @@
 mod assets;
 mod discovery;
 mod everything;
+mod file_send;
 mod identity;
 mod profile;
 mod registration;
@@ -15,8 +16,10 @@ mod worker;
 #[cfg(test)]
 mod transport_fixture;
 
+use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashSet, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
+use uuid::Uuid;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use worker::Worker;
@@ -29,11 +32,42 @@ struct NativeSearch(Mutex<Result<search_state::LocalSearch, String>>);
 #[derive(Default)]
 struct NativeUpdate(Mutex<update::Status>);
 
+#[derive(Default)]
+struct NativeSends(Mutex<HashMap<String, Arc<file_send::Batch>>>);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NativeSendPlan {
+    job_id: String,
+    target: file_send::Target,
+    info: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RetrySource {
+    peer_id: String,
+    path: PathBuf,
+    name: String,
+}
+
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
+    let native_records: Vec<_> = app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?
+        .values().flat_map(|batch| batch.snapshot()).collect();
     let mut snapshot = call(app.clone(), "snapshot", Value::Null).await?;
     if let Some(warning) = app.state::<discovery::Discovery>().warning() {
         snapshot["warning"] = json!(warning);
+    }
+    if let Some(records) = snapshot["transfers"].as_array_mut() {
+        let mut known: HashSet<String> = records.iter().filter_map(|record| record["id"].as_str().map(str::to_owned)).collect();
+        for record in native_records {
+            let record = serde_json::to_value(record).map_err(|error| error.to_string())?;
+            if record["id"].as_str().is_some_and(|id| known.insert(id.to_owned())) {
+                records.push(record);
+            }
+        }
+        records.sort_by_key(|record| std::cmp::Reverse(record["startedAt"].as_u64().unwrap_or_default()));
     }
     let handle = app.clone();
     let snapshot = tauri::async_runtime::spawn_blocking(move || {
@@ -86,12 +120,23 @@ async fn decide(app: AppHandle, id: String, accept: bool) -> Result<Value, Strin
 
 #[tauri::command]
 async fn cancel(app: AppHandle, id: String) -> Result<Value, String> {
+    if let Ok(native_id) = Uuid::parse_str(&id) {
+        let state = app.state::<NativeSends>();
+        let active = state.0.lock().map_err(|error| error.to_string())?;
+        if let Some(batch) = active.values().find(|batch| batch.contains(native_id)) {
+            batch.cancel();
+            return Ok(json!(true));
+        }
+    }
     call(app, "cancel", json!({ "id": id })).await
 }
 
 #[tauri::command]
 async fn retry(app: AppHandle, id: String) -> Result<Value, String> {
-    call(app, "retry", json!({ "id": id })).await
+    let source: RetrySource = serde_json::from_value(call(app.clone(), "retry_source", json!({ "id": id })).await?)
+        .map_err(|error| error.to_string())?;
+    let file = selection::TransferFile { path: source.path, name: source.name };
+    start_file_send(app, source.peer_id, vec![file], Some(id)).await
 }
 
 #[tauri::command]
@@ -359,7 +404,42 @@ async fn send_files(app: AppHandle, peer_id: String, paths: Vec<PathBuf>) -> Res
     let files = tauri::async_runtime::spawn_blocking(move || selection::collect(paths))
         .await
         .map_err(|error| error.to_string())??;
-    call(app, "send", json!({ "peerId": peer_id, "files": files })).await
+    start_file_send(app, peer_id, files, None).await
+}
+
+async fn start_file_send(
+    app: AppHandle, peer_id: String, files: Vec<selection::TransferFile>, retry: Option<String>,
+) -> Result<Value, String> {
+    let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+    let plan = call(app.clone(), "begin_native_send", json!({ "peerId": peer_id })).await?;
+    if plan.is_null() {
+        return match retry {
+            Some(id) => call(app, "retry", json!({ "id": id })).await,
+            None => call(app, "send", json!({ "peerId": peer_id, "files": files })).await,
+        };
+    }
+    let plan: NativeSendPlan = serde_json::from_value(plan).map_err(|error| error.to_string())?;
+    let job = plan.job_id.clone();
+    let batch = Arc::new(file_send::Batch::new(&peer_id, files, &plan.target));
+    app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?.insert(job.clone(), batch.clone());
+    tauri::async_runtime::spawn(async move {
+        let result = async {
+            let identity = tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data))
+                .await.map_err(|error| error.to_string())??;
+            file_send::send(batch.clone(), identity, plan.target, plan.info).await
+        }.await;
+        let error = result.err();
+        batch.finish(error.as_deref());
+        let saved = call(app.clone(), "finish_native_send", json!({
+            "jobId": plan.job_id, "records": batch.snapshot(), "error": error,
+        })).await;
+        if saved.is_ok() {
+            if let Ok(mut active) = app.state::<NativeSends>().0.lock() {
+                active.remove(&plan.job_id);
+            }
+        }
+    });
+    Ok(json!(job))
 }
 
 #[tauri::command]
@@ -439,6 +519,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(SelectedFiles::default())
         .manage(NativeUpdate::default())
+        .manage(NativeSends::default())
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;
@@ -464,6 +545,11 @@ fn main() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<discovery::Discovery>().stop();
+                if let Ok(active) = app.state::<NativeSends>().0.lock() {
+                    for batch in active.values() {
+                        batch.cancel();
+                    }
+                }
                 let _ = with_search(app, |search| {
                     search.stop();
                     Ok(())

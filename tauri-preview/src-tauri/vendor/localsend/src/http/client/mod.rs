@@ -237,6 +237,7 @@ pub(super) fn create_reqwest_client(
         expected_fingerprint,
         timeout,
         connect_timeout,
+        None,
     )
 }
 
@@ -248,6 +249,7 @@ fn build_reqwest_client(
     expected_fingerprint: Option<String>,
     timeout: Option<std::time::Duration>,
     connect_timeout: Option<std::time::Duration>,
+    local_address: Option<std::net::IpAddr>,
 ) -> Result<reqwest::Client, ClientError> {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -285,6 +287,9 @@ fn build_reqwest_client(
         .redirect(reqwest::redirect::Policy::none())
         .dns_resolver(Arc::new(ScopedHostResolver));
 
+    if let Some(address) = local_address {
+        builder = builder.local_address(address);
+    }
     if let Some(connect_timeout) = connect_timeout {
         builder = builder.connect_timeout(connect_timeout);
     }
@@ -603,6 +608,7 @@ mod tests {
             Some(identity.fingerprint),
             None,
             Some(TEST_CONNECT_TIMEOUT),
+            None,
         )
         .unwrap()
     }

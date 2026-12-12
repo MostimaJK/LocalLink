@@ -71,6 +71,7 @@ const peers = new Map();
 const offers = new Map();
 const transfers = new Map();
 const jobs = new Map();
+const nativeSends = new Map();
 let importing = false;
 let applying = false;
 const configured = {
@@ -178,7 +179,7 @@ function snapshot() {
   };
 }
 
-function startJob(operation) {
+function reserveJob() {
   if (importing || applying) throw new Error('Wait for the current operation to complete');
   const id = randomUUID();
   if (jobs.size >= 20) {
@@ -188,11 +189,16 @@ function startJob(operation) {
   }
   const job = { id, state: 'sending' };
   jobs.set(id, job);
+  return job;
+}
+
+function startJob(operation) {
+  const job = reserveJob();
   Promise.resolve().then(operation).then(
     () => { job.state = 'finished'; },
     error => { job.state = 'failed'; job.error = error.message; },
   );
-  return id;
+  return job.id;
 }
 
 function httpsPeer(peerId) {
@@ -203,9 +209,65 @@ function httpsPeer(peerId) {
 
 function startSend(peerId, files, retryMap) {
   httpsPeer(peerId);
+  if ([...nativeSends.values()].includes(peerId)) throw new Error('A transfer to this device is already running');
   const paths = files.map(file => file.path);
   const names = new Map(files.map(file => [file.path, file.name]));
   return startJob(() => transport.sendBatch(peerId, paths, { names, retryMap }));
+}
+
+function usesLocalLink(peer) {
+  return ['clipboard', 'messages', 'receipts', 'speedTest', 'streamDigest'].some(key => peer.locallink?.[key] === 1);
+}
+
+async function reserveNativeSend(peerId) {
+  if (usesLocalLink(httpsPeer(peerId))) return null;
+  const peer = await transport.reachable(peerId);
+  if (usesLocalLink(peer)) return null;
+  if ([...nativeSends.values()].includes(peerId) ||
+      [...transport.outgoing.values()].some(batch => batch.peerId === peerId)) {
+    throw new Error('A transfer to this device is already running');
+  }
+  const job = reserveJob();
+  nativeSends.set(job.id, peerId);
+  const { ip, port, fingerprint, localAddress, routeLabel } = peer;
+  return { jobId: job.id, target: { ip, port, fingerprint, localAddress, routeLabel }, info: transport.info() };
+}
+
+function finishNativeSend({ jobId, records, error }) {
+  const peerId = nativeSends.get(jobId);
+  const job = jobs.get(jobId);
+  if (!peerId || !job) throw new Error('Unknown native transfer');
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const record of records) {
+      if (record.peerId !== peerId || record.direction !== 'outgoing' ||
+          !['delivered', 'failed', 'cancelled'].includes(record.status)) {
+        throw new Error('Invalid native transfer record');
+      }
+      save.run(record.id, JSON.stringify(record), Date.now());
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    job.error = error.message;
+    job.state = 'failed';
+    throw error;
+  } finally {
+    nativeSends.delete(jobId);
+  }
+  job.state = error ? 'failed' : 'finished';
+  if (error) job.error = error;
+  return null;
+}
+
+function retrySource(id) {
+  const row = readTransfer.get(id);
+  const prior = row && JSON.parse(row.record);
+  if (!prior || prior.direction !== 'outgoing' || !['failed', 'cancelled'].includes(prior.status)) {
+    throw new Error('Only failed or cancelled sends can be retried');
+  }
+  if (prior.legacy) throw new Error('Select the original file to send it again');
+  return prior;
 }
 
 function deviceHistory({ peerId, from, to, expected }) {
@@ -353,14 +415,15 @@ async function dispatch(method, args) {
       else throw new Error('Invalid trust permission');
       return null;
     }
+    case 'begin_native_send': return reserveNativeSend(args.peerId);
+    case 'finish_native_send': return finishNativeSend(args);
+    case 'retry_source': {
+      const { peerId, path, name } = retrySource(args.id);
+      return { peerId, path, name };
+    }
     case 'send': return startSend(args.peerId, args.files);
     case 'retry': {
-      const row = readTransfer.get(args.id);
-      const prior = row && JSON.parse(row.record);
-      if (!prior || prior.direction !== 'outgoing' || !['failed', 'cancelled'].includes(prior.status)) {
-        throw new Error('Only failed or cancelled sends can be retried');
-      }
-      if (prior.legacy) throw new Error('Select the original file to send it again');
+      const prior = retrySource(args.id);
       return startSend(prior.peerId, [{ path: prior.path, name: prior.name }], new Map([[prior.path, prior]]));
     }
     case 'cancel': return transport.cancelTask(args.id);

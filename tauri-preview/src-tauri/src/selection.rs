@@ -8,8 +8,8 @@ use std::{
 
 #[derive(Serialize)]
 pub struct TransferFile {
-    path: PathBuf,
-    name: String,
+    pub path: PathBuf,
+    pub name: String,
 }
 
 pub fn collect(paths: Vec<PathBuf>) -> Result<Vec<TransferFile>, String> {

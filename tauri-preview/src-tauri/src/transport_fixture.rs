@@ -17,6 +17,14 @@ pub struct LegacyPeer {
 
 impl LegacyPeer {
     pub fn start(discovery_port: Option<u16>) -> Self {
+        Self::launch(discovery_port, "")
+    }
+
+    pub fn receive(mode: &str) -> Self {
+        Self::launch(None, mode)
+    }
+
+    fn launch(discovery_port: Option<u16>, mode: &str) -> Self {
         let directory = std::env::temp_dir().join(format!("locallink-network-test-{}", Uuid::new_v4()));
         let peer_data = directory.join("node-peer");
         fs::create_dir_all(&peer_data).unwrap();
@@ -25,6 +33,7 @@ impl LegacyPeer {
             .arg(preview.join("tests/fixtures/legacy-registration.cjs"))
             .arg(&peer_data)
             .arg(discovery_port.unwrap_or_default().to_string())
+            .arg(mode)
             .env("NODE_PATH", preview.join("sidecar/node_modules"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
