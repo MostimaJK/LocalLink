@@ -110,7 +110,7 @@ defineExpose({ open, addFiles, status, busy })
     <div v-if="session?.code" class="share-pin"><span>{{ say('配對碼', '配对码', 'Pairing code') }}</span><b>{{ session.code }}</b></div>
     <div v-if="!session" class="share-interface">
       <label for="ll-share-address"><ShellIcon name="Network" />{{ say('本機位址', '本机地址', 'Computer address') }}</label>
-      <select id="ll-share-address" v-model="address" :disabled="busy">
+      <select class="shell-select" id="ll-share-address" v-model="address" :disabled="busy">
         <option v-for="ip in view.shareAddresses" :key="ip" :value="ip">{{ ip }}</option>
       </select>
     </div>

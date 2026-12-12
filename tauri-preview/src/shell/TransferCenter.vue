@@ -234,7 +234,7 @@ function goToDevice(id: string) {
       <input v-model="options.query" id="ll-center-search" type="search" maxlength="256"
         :aria-label="say('搜尋檔名', '搜索文件名', 'Search file names')"
         :placeholder="say('搜尋檔名', '搜索文件名', 'Search file names')" @input="reset">
-      <select v-model="options.filter" id="ll-center-filter" :aria-label="say('篩選', '筛选', 'Filter')" @change="reset">
+      <select class="shell-select" v-model="options.filter" id="ll-center-filter" :aria-label="say('篩選', '筛选', 'Filter')" @change="reset">
         <option v-for="[value, text] in choices" :key="value" :value="value">{{ text }}</option>
       </select>
       <template v-if="mode === 'received'">
@@ -248,16 +248,16 @@ function goToDevice(id: string) {
       </template>
     </div>
     <div v-if="mode === 'history'" class="ll-history-filters">
-      <select v-model="historyDirection" :aria-label="say('方向', '方向', 'Direction')" @change="reset">
+      <select class="shell-select" v-model="historyDirection" :aria-label="say('方向', '方向', 'Direction')" @change="reset">
         <option value="">{{ say('全部方向', '全部方向', 'All directions') }}</option>
         <option value="incoming">{{ say('接收', '接收', 'Received') }}</option>
         <option value="outgoing">{{ say('傳送', '发送', 'Sent') }}</option>
       </select>
-      <select v-model="historyStatus" :aria-label="say('狀態', '状态', 'Status')" @change="reset">
+      <select class="shell-select" v-model="historyStatus" :aria-label="say('狀態', '状态', 'Status')" @change="reset">
         <option value="">{{ say('所有狀態', '所有状态', 'All statuses') }}</option>
         <option v-for="status in statuses" :key="status" :value="status">{{ transferStatus(status, locale) }}</option>
       </select>
-      <select v-model="historyDevice" :aria-label="say('裝置', '设备', 'Device')" @change="reset">
+      <select class="shell-select" v-model="historyDevice" :aria-label="say('裝置', '设备', 'Device')" @change="reset">
         <option value="">{{ say('所有裝置', '所有设备', 'All devices') }}</option>
         <option v-for="device in devices" :key="device.userId" :value="device.userId">{{ nameOf(device.userId) }}</option>
         <option value="web:browser">{{ browserLabel }}</option>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSmoothTabs } from './smoothTabs'
 import { computed, ref, watch } from 'vue'
 import { desktop, type InboxScopeMode, type PreviewSnapshot } from '../desktop'
 import type { Locale, ShellPreferences } from './bridge'
@@ -138,7 +139,7 @@ defineExpose({ open })
     <div class="ll-settings-window">
       <nav class="settings-rail">
         <div class="settings-rail-head"><h2 id="settings-heading">{{ t('s0') }}</h2></div>
-        <div class="settings-tabs">
+        <div class="settings-tabs" v-smooth-tabs>
           <button v-for="item in tabs" :key="item.name" class="settings-tab" type="button" :data-tab="item.name"
             :class="{ active: tab === item.name }" @click="tab = item.name">
             <ShellIcon :name="item.icon" /><span>{{ item.title }}</span>
@@ -151,8 +152,8 @@ defineExpose({ open })
           <section class="ll-settings-card">
             <div class="ll-settings-card-head"><ShellIcon name="SlidersHorizontal" />{{ say('通用', '通用', 'General') }}</div>
             <div class="ll-settings-card-body">
-              <label class="ll-setting-row">{{ say('語言', '语言', 'Language') }}
-                <select aria-label="Language" :value="locale" :disabled="busy" @change="store('locallink.language', ($event.target as HTMLSelectElement).value as Locale)">
+              <label class="ll-setting-field">{{ say('語言', '语言', 'Language') }}
+                <select class="shell-select" aria-label="Language" :value="locale" :disabled="busy" @change="store('locallink.language', ($event.target as HTMLSelectElement).value as Locale)">
                   <option value="en">English</option><option value="zh-Hans">简体中文</option><option value="zh-Hant">繁體中文</option>
                 </select>
               </label>
@@ -186,7 +187,7 @@ defineExpose({ open })
                 <input id="ll-open-after-receive" type="checkbox" role="switch" class="ll-switch" :disabled="busy"
                   :checked="preferences['locallink.openAfterReceive'] === true" @change="changeSwitch('locallink.openAfterReceive', $event)">
               </label>
-              <form class="ll-setting-row" @submit.prevent="store('locallink.largeTransferGB', limit)">
+              <form class="ll-setting-row ll-number-row" @submit.prevent="store('locallink.largeTransferGB', limit)">
                 <label for="ll-large-transfer">{{ say('大檔案確認門檻 (GB)', '大文件确认门槛 (GB)', 'Large transfer confirmation threshold (GB)') }}</label>
                 <input id="ll-large-transfer" v-model.number="limit" type="number" min="0.001" step="any" required>
                 <button type="submit" :disabled="busy">{{ say('儲存', '保存', 'Save') }}</button>
@@ -214,8 +215,8 @@ defineExpose({ open })
         <section v-else-if="tab === 'appearance'" class="ll-settings-card">
           <div class="ll-settings-card-head"><ShellIcon name="Palette" />{{ t('s2') }}</div>
           <div class="ll-settings-card-body">
-            <label class="ll-setting-row">{{ say('佈景主題', '主题', 'Theme') }}
-              <select aria-label="Theme" :value="preferences.settings?.theme ?? 'dark'" :disabled="busy"
+            <label class="ll-setting-field">{{ say('佈景主題', '主题', 'Theme') }}
+              <select class="shell-select" aria-label="Theme" :value="preferences.settings?.theme ?? 'dark'" :disabled="busy"
                 @change="appearance('theme', ($event.target as HTMLSelectElement).value)">
                 <option v-for="[key, name] in themes" :key="key" :value="key">{{ name }}</option>
               </select>
@@ -265,8 +266,8 @@ defineExpose({ open })
           <section class="ll-settings-card">
             <div class="ll-settings-card-head">{{ say('本機檔案搜尋', '本机文件搜索', 'Local file search') }}</div>
             <div class="ll-settings-card-body">
-              <label class="ll-setting-row">{{ say('MCP 搜尋與傳送範圍', 'MCP 搜索与发送范围', 'MCP search and send scope') }}
-                <select id="ll-search-grant" :value="agentScope?.mode" :disabled="busy || !preferences['agent.enabled'] || !agentScope" @change="selectAgentScope">
+              <label class="ll-setting-field">{{ say('MCP 搜尋與傳送範圍', 'MCP 搜索与发送范围', 'MCP search and send scope') }}
+                <select class="shell-select" id="ll-search-grant" :value="agentScope?.mode" :disabled="busy || !preferences['agent.enabled'] || !agentScope" @change="selectAgentScope">
                   <option value="off">{{ say('不允許', '不允许', 'Off') }}</option>
                   <option value="folder">{{ say('指定資料夾', '指定文件夹', 'Selected folder') }}</option>
                   <option value="all">{{ say('整台電腦', '整台电脑', 'Entire computer') }}</option>
@@ -324,4 +325,23 @@ defineExpose({ open })
 .settings-tabs { display:flex; flex-direction:column; gap:8px; }
 #settings-content { flex:1; padding:32px; overflow-y:auto; background:var(--bg-surface); }
 .settings-error { margin-bottom:12px; color:var(--accent-danger); overflow-wrap:anywhere; }
+#settings-overlay .ll-settings-card-body { display:grid; gap:12px; min-width:0; }
+#settings-overlay .ll-setting-row { min-height:44px; flex-wrap:wrap; }
+#settings-overlay .ll-setting-field { display:grid; gap:8px; min-width:0; }
+#settings-overlay .ll-settings-card-body > dl { margin:0; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:16px; row-gap:8px; align-items:baseline; }
+#settings-overlay dd { margin:0; overflow-wrap:anywhere; }
+#settings-overlay .ll-settings-card-body > button { justify-self:start; }
+#settings-overlay .ll-settings-card-body button, #settings-overlay input[type=number] {
+  min-height:38px; padding:7px 12px; border-radius:9px; border:1px solid var(--border-subtle);
+  background:var(--bg-base); color:var(--text-primary); font:inherit;
+}
+#settings-overlay .ll-settings-card-body button:hover:enabled { background:var(--bg-hover); }
+#settings-overlay .ll-settings-card-body button:focus-visible,
+#settings-overlay input[type=number]:focus-visible { outline:2px solid var(--accent-primary); outline-offset:2px; }
+#settings-overlay input[type=number] { width:96px; min-width:0; box-sizing:border-box; margin-inline-start:auto; color-scheme:inherit; }
+#settings-overlay .ll-number-row { justify-content:start; gap:10px; }
+#settings-overlay .ll-path-form { gap:10px; min-width:0; }
+.ll-settings-window { width:min(800px, calc(100vw - 24px)); height:min(600px, calc(100dvh - 24px)); }
+.settings-rail { width:clamp(118px, 23vw, 208px); padding:clamp(10px, 2vw, 20px); overflow:auto; }
+#settings-content { min-width:0; padding:clamp(14px, 3vw, 28px); }
 </style>

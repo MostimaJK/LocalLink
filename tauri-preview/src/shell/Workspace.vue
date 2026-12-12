@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import './controls.css'
+import { vSmoothTabs } from './smoothTabs'
 import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue'
 import { desktop, type DeviceEntry, type PreviewSnapshot } from '../desktop'
 import BrowserConversation from './BrowserConversation.vue'
@@ -168,7 +170,7 @@ onUnmounted(() => {
     :sidebar-collapsed="collapsed" :sharing="Boolean(view?.share)" @window-error="report">
     <template #navigation>
       <div class="workspace-rail">
-        <div class="sidebar-top">
+        <div class="sidebar-top" v-smooth-tabs>
           <button v-for="item in navChoices" :key="item.id" :id="item.id" type="button" class="icon-btn"
             :class="{ active: page === item.page || (item.page === 'devices' && page === 'room') }"
             :title="item.label" :aria-label="item.label" @click="navigate(item.page)">

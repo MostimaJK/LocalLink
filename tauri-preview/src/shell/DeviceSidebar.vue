@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vSmoothTabs } from './smoothTabs'
 import { computed, nextTick, ref, watch } from 'vue'
 import { desktop, type DeviceEntry, type PreviewSnapshot } from '../desktop'
 import type { Locale } from './bridge'
@@ -260,7 +261,7 @@ async function copyEndpoint(endpoint: string) {
       <button class="tab active" type="button" aria-pressed="true">{{ t('s10') }}</button>
     </div>
     <div id="friends-list-container" class="list-container">
-      <div class="device-scopes">
+      <div class="device-scopes" v-smooth-tabs>
         <button v-for="item in tabs" :key="item.key" type="button" :data-device-scope="item.key"
           :aria-pressed="scope === item.key" @click="scope = item.key">
           {{ item.name }} {{ sets[item.key].length + (item.key !== 'favorites' && browserGroup ? 1 : 0) }}
@@ -336,7 +337,7 @@ async function copyEndpoint(endpoint: string) {
         <label for="device-alias">{{ t('s31') }}</label>
         <input id="device-alias" v-model="alias" maxlength="64">
         <label for="device-type">{{ t('s32') }}</label>
-        <select id="device-type" v-model="type">
+        <select class="shell-select" id="device-type" v-model="type">
           <option value="unknown">{{ t('s33') }}</option>
           <option value="phone">{{ t('s34') }}</option>
           <option value="desktop">{{ t('s35') }}</option>

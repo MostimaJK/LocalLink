@@ -64,6 +64,25 @@ try {
     assert.equal(await background.isChecked(), false, 'use a fresh, isolated integration profile')
     assert.equal(await page.locator('#ll-transfer-notifications').isChecked(), true)
   }
+  if (process.argv.includes('--verify-controls')) {
+    const dialog = page.locator('#settings-overlay')
+    const language = dialog.getByRole('combobox', { name: 'Language' })
+    assert.equal(await language.evaluate(e => getComputedStyle(e).appearance), 'base-select')
+    await language.click()
+    assert(await language.evaluate(e => e.matches(':open')))
+    await page.keyboard.press('Escape')
+    assert(await dialog.isVisible())
+    assert(!await language.evaluate(e => e.matches(':open')))
+    await dialog.locator('[data-tab=appearance]').click()
+    await page.waitForFunction(() => parseFloat(document.querySelector('.settings-tabs').style.getPropertyValue('--nav-y')) > 0)
+    await dialog.locator('[data-tab=account]').click()
+    const gap = await dialog.locator('#ll-run-in-background').evaluate(e => {
+      const row = e.closest('label')
+      return row.nextElementSibling.getBoundingClientRect().top - row.getBoundingClientRect().bottom
+    })
+    assert(gap >= 10)
+    console.log('Settings dropdown, Escape, sliding tabs and row gap passed')
+  }
   await page.locator('#btn-close-settings').click()
   const readyMs = Math.round(performance.now() - start)
 

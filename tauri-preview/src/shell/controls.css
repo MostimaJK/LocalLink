@@ -1,0 +1,50 @@
+.shell-select {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  color-scheme: dark;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+html[data-theme="light"] .shell-select { color-scheme: light; }
+.shell-select:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.shell-select:disabled { opacity: .55; cursor: default; }
+@supports (appearance: base-select) {
+  .shell-select, .shell-select::picker(select) { appearance: base-select; }
+  .shell-select { align-items: center; gap: 10px; }
+  .shell-select::picker-icon { color: var(--text-muted); transition: rotate 160ms ease; }
+  .shell-select:open::picker-icon { rotate: 180deg; }
+  .shell-select::picker(select) {
+    box-sizing: border-box;
+    max-height: min(370px, calc(100dvh - 24px));
+    max-width: calc(100dvw - 24px);
+    overflow: auto;
+    padding: 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-xl);
+  }
+  .shell-select option { min-height: 44px; padding: 8px 10px; border-radius: 9px; gap: 8px; white-space: normal; }
+  .shell-select option:checked { background: var(--accent-soft); color: var(--text-primary); }
+  .shell-select option:hover, .shell-select option:focus-visible { background: var(--bg-hover); }
+  .shell-select option::checkmark { order: 1; margin-inline-start: auto; color: var(--accent-primary); }
+}
+.shell-smooth-tabs.ll-nav-ready::after { transition-property: transform, width, height; }
+.shell-smooth-tabs.ll-nav-ready > button[aria-pressed="true"],
+.sidebar-top.shell-smooth-tabs.ll-nav-ready > button.icon-btn.active { background: transparent; }
+.sidebar-top.shell-smooth-tabs.ll-nav-ready::after { background: var(--accent-soft); }
+.sidebar-top.shell-smooth-tabs.ll-nav-ready > button.icon-btn.active::before { content: none; }
+.reduce-motion .shell-smooth-tabs.ll-nav-ready::after,
+.reduce-motion .shell-select::picker-icon { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .shell-smooth-tabs.ll-nav-ready::after, .shell-select::picker-icon { transition: none; }
+}
