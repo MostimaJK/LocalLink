@@ -8,7 +8,7 @@ const readline = require('node:readline');
 const { DatabaseSync } = require('node:sqlite');
 
 const fs = require('node:fs');
-const { captureProfile, openImported, transferRecords, importedName } = require('./profile.cjs');
+const { captureProfile, openImported, transferRecords, importedName, identifyProfile } = require('./profile.cjs');
 const packaged = path.join(__dirname, 'desktop/src/js/network/localsend.js');
 const { LocalSend } = require(fs.existsSync(packaged)
   ? packaged
@@ -248,21 +248,38 @@ function deviceHistory({ peerId, from, to, expected }) {
   }
 }
 
+function importIsBusy() {
+  return (browserShare && !browserShare.closed) || transport.pending || transport.sessions.size ||
+    transport.outgoing.size || [...jobs.values()].some(job => job.state === 'sending');
+}
+
+function beginImport() {
+  if (importing || importIsBusy()) throw new Error('Finish active transfers before importing');
+  if (fs.existsSync(path.join(dataDir, importedName))) throw new Error('An Electron profile has already been imported');
+  importing = true;
+}
+
 async function dispatch(method, args) {
   await started;
   switch (method) {
     case 'snapshot': return snapshot();
     case 'device_history': return deviceHistory(args);
-    case 'import_profile': {
-      if (importing || (browserShare && !browserShare.closed) || transport.pending || transport.sessions.size || transport.outgoing.size || [...jobs.values()].some(job => job.state === 'sending')) {
-        throw new Error('Finish active transfers before importing');
+    case 'begin_profile_import': beginImport(); return null;
+    case 'verify_profile_certificate': {
+      if (!importing || importIsBusy()) throw new Error('Finish active transfers before importing');
+      const directory = fs.realpathSync(args.path);
+      if (path.dirname(directory) !== fs.realpathSync(dataDir) || !path.basename(directory).startsWith('profile-import-')) {
+        throw new Error('Invalid import staging folder');
       }
-      importing = true;
+      identifyProfile(directory);
+      return null;
+    }
+    case 'end_profile_import': importing = false; return null;
+    case 'import_profile': {
+      beginImport();
       try {
         return await captureProfile(args.path, dataDir, () => {
-          if (transport.pending || transport.sessions.size || transport.outgoing.size || [...jobs.values()].some(job => job.state === 'sending')) {
-            throw new Error('Finish active transfers before importing');
-          }
+          if (importIsBusy()) throw new Error('Finish active transfers before importing');
         });
       } finally {
         importing = false;

@@ -127,4 +127,4 @@ function transferRecords(imported) {
   })();
 }
 
-module.exports = { captureProfile, openImported, transferRecords, importedName };
+module.exports = { captureProfile, openImported, transferRecords, importedName, identifyProfile };

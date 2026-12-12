@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod profile;
 mod search;
 mod selection;
 mod worker;
@@ -251,10 +252,18 @@ async fn import_profile(app: AppHandle) -> Result<Value, String> {
         if !confirmed {
             return Ok(Value::Null);
         }
-        match app.dialog().file().blocking_pick_folder().and_then(|folder| folder.into_path().ok()) {
-            Some(path) => app.state::<Worker>().request("import_profile", json!({ "path": path })),
-            None => Ok(Value::Null),
-        }
+        let Some(source) = app.dialog().file().blocking_pick_folder().and_then(|folder| folder.into_path().ok()) else {
+            return Ok(Value::Null);
+        };
+        let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+        let worker = app.state::<Worker>();
+        worker.request("begin_profile_import", Value::Null)?;
+        let result = profile::capture(&source, &data, |stage| {
+            worker.request("verify_profile_certificate", json!({ "path": stage }))?;
+            Ok(())
+        });
+        let _ = worker.request("end_profile_import", Value::Null);
+        result
     })
     .await
     .map_err(|error| error.to_string())?
