@@ -11,7 +11,7 @@ pub struct Match {
     path: PathBuf,
     name: String,
     kind: &'static str,
-    #[serde(skip)]
+    size: Option<u64>,
     modified: u128,
 }
 
@@ -23,14 +23,22 @@ pub struct Search {
 }
 
 impl Search {
+    pub fn retain_in(&mut self, roots: &[PathBuf]) {
+        self.results.retain(|item| roots.iter().any(|root| item.path.starts_with(root)));
+    }
+
     pub fn paths(&self) -> impl Iterator<Item = &PathBuf> {
         self.results.iter().map(|item| &item.path)
     }
 }
 
 fn checked_path(root: &Path, path: &Path) -> Option<Match> {
+    checked_in_roots(std::slice::from_ref(&root), path)
+}
+
+fn checked_in_roots(roots: &[impl AsRef<Path>], path: &Path) -> Option<Match> {
     let real = path.canonicalize().ok()?;
-    if !real.starts_with(root) {
+    if !roots.iter().any(|root| real.starts_with(root.as_ref())) {
         return None;
     }
     let metadata = fs::symlink_metadata(&real).ok()?;
@@ -48,7 +56,7 @@ fn checked_path(root: &Path, path: &Path) -> Option<Match> {
         .map(|age| age.as_millis())
         .unwrap_or(0);
     let name = real.file_name()?.to_string_lossy().into_owned();
-    Some(Match { path: real, name, kind, modified })
+    Some(Match { path: real, name, kind, size: metadata.is_file().then_some(metadata.len()), modified })
 }
 
 pub fn validate(root: &Path, path: &Path) -> Option<PathBuf> {
@@ -84,33 +92,45 @@ pub fn windows_display_path(path: &Path) -> PathBuf {
     display_prefix.join(components.as_path())
 }
 
-pub fn from_index<'a>(canonical_root: &Path, paths: impl Iterator<Item = &'a str>) -> Search {
+pub fn from_index<'a>(canonical_roots: &[PathBuf], paths: impl Iterator<Item = &'a str>) -> Search {
     let mut paths = paths.filter(|path| !path.is_empty());
     let results = paths.by_ref().take(50)
         .filter_map(|path| {
             let path = Path::new(path);
-            path.is_absolute().then(|| checked_path(canonical_root, path)).flatten()
+            path.is_absolute().then(|| checked_in_roots(canonical_roots, path)).flatten()
         })
         .collect();
     Search { results, partial: paths.next().is_some(), engine: "Everything" }
 }
 
 pub fn find(root: &Path, query: &str) -> Result<Search, String> {
+    find_roots(&[root.to_owned()], query)
+}
+
+pub fn drive_roots() -> Vec<PathBuf> {
+    let mask = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+    (b'A'..=b'Z').enumerate().filter(|(index, _)| mask & (1 << index) != 0)
+        .map(|(_, letter)| PathBuf::from(format!("{}:\\", char::from(letter))))
+        .collect()
+}
+
+pub fn find_roots(roots: &[PathBuf], query: &str) -> Result<Search, String> {
     let term = term(query)?;
-    let canonical_root = root
-        .canonicalize()
-        .map_err(|_| "Choose a search folder first".to_owned())?;
+    let canonical_roots: Vec<_> = roots.iter().filter_map(|root| root.canonicalize().ok()).collect();
+    if canonical_roots.is_empty() {
+        return Err("Choose a search folder first".to_owned());
+    }
     let mut response = Search { results: Vec::new(), partial: false, engine: "LocalLink (Rust)" };
     let exact = Path::new(query.trim());
     if exact.is_absolute() {
-        response.results.extend(checked_path(&canonical_root, exact));
+        response.results.extend(checked_in_roots(&canonical_roots, exact));
         return Ok(response);
     }
 
-    let mut pending = vec![canonical_root.clone()];
+    let mut pending: std::collections::VecDeque<_> = canonical_roots.iter().map(|root| (root, root.clone())).collect();
     let deadline = Instant::now() + Duration::from_secs(6);
     let mut visited = 0;
-    'scan: while let Some(directory) = pending.pop() {
+    'scan: while let Some((root, directory)) = pending.pop_front() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(_) => {
@@ -140,10 +160,10 @@ pub fn find(root: &Path, query: &str) -> Result<Search, String> {
                 continue;
             }
             if metadata.is_dir() {
-                pending.push(path.clone());
+                pending.push_back((root, path.clone()));
             }
             if entry.file_name().to_string_lossy().to_lowercase().contains(&term) {
-                response.results.extend(checked_path(&canonical_root, &path));
+                response.results.extend(checked_path(root, &path));
                 if response.results.len() >= 100 {
                     trim_recent(&mut response);
                 }

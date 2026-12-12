@@ -150,6 +150,7 @@ export interface PreviewDesktop {
   transferRows(filters: TransferFilters): Promise<TransferPage>
   removeTransferRecord(id: string): Promise<void>
   readonly hasInboxMcp: boolean
+  inboxScope(mode?: InboxScopeMode): Promise<{ mode: InboxScopeMode; folder?: string | null }>
   inboxMcpConfig(): Promise<{ mcpServers: Record<string, { command: string; args: string[] }> }>
   inboxGrant(scope: 'item' | 'device', id: string, grant?: boolean): Promise<boolean>
   previewTransferFile(id: string): Promise<string>
@@ -162,6 +163,8 @@ export interface PreviewDesktop {
   cancel(id: string): Promise<boolean>
   onFilesDropped(callback: (paths: string[]) => void): Promise<() => void>
 }
+
+export type InboxScopeMode = 'off' | 'folder' | 'all'
 
 type ElectronPreview = {
   previewCall<T>(command: string, args?: Record<string, unknown>): Promise<T>
@@ -206,6 +209,7 @@ export const desktop: PreviewDesktop = {
   transferRows: filters => invoke('transfer_rows', { filters }),
   removeTransferRecord: id => invoke('remove_transfer_record', { id }),
   hasInboxMcp: !electron?.previewCall,
+  inboxScope: mode => invoke('inbox_scope', { mode }),
   inboxMcpConfig: () => invoke('inbox_mcp_config'),
   inboxGrant: (scope, id, grant) => invoke('inbox_grant', { scope, id, grant }),
   previewTransferFile: id => invoke('preview_transfer_file', { id }),

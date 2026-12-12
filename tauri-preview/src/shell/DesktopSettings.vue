@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { desktop, type PreviewSnapshot } from '../desktop'
+import { desktop, type InboxScopeMode, type PreviewSnapshot } from '../desktop'
 import type { Locale, ShellPreferences } from './bridge'
 import { configureLoginStart, saveShellPreference } from './bridge'
 import { label, words } from './labels'
@@ -17,6 +17,7 @@ const busy = ref(false)
 const loginStart = ref<boolean>()
 const message = ref('')
 const agentCopied = ref(false)
+const agentScope = ref<Awaited<ReturnType<typeof desktop.inboxScope>>>()
 const say = (tw: string, cn: string, en: string) => words(props.locale, tw, cn, en)
 const t = (key: string) => label(props.locale, key)
 const tabs = computed(() => [
@@ -40,7 +41,8 @@ function open() {
   message.value = ''
   agentCopied.value = false
   dialog.value?.showModal()
-  void act(async () => { loginStart.value = await configureLoginStart() })
+  if (tab.value === 'agent') loadAgentScope()
+  else void act(async () => { loginStart.value = await configureLoginStart() })
 }
 async function act(action: () => Promise<void>) {
   if (busy.value) return
@@ -97,6 +99,22 @@ function searchFolder() {
 function searchIndex(event: Event) {
   const enabled = (event.target as HTMLInputElement).checked
   void act(async () => { await desktop.setSearchIndex(enabled); emit('changed') })
+}
+watch(tab, selected => {
+  if (selected === 'agent') loadAgentScope()
+})
+function loadAgentScope() {
+  void act(async () => { agentScope.value = await desktop.inboxScope() })
+}
+function changeAgentScope(mode: InboxScopeMode, input?: HTMLSelectElement) {
+  void act(async () => {
+    try { agentScope.value = await desktop.inboxScope(mode) }
+    finally { if (input && agentScope.value) input.value = agentScope.value.mode }
+  })
+}
+function selectAgentScope(event: Event) {
+  const input = event.target as HTMLSelectElement
+  changeAgentScope(input.value as InboxScopeMode, input)
 }
 function copyInboxConfig() {
   agentCopied.value = false
@@ -242,6 +260,24 @@ defineExpose({ open })
                   :checked="preferences['agent.attachments'] !== false" @change="changeSwitch('agent.attachments', $event, true)">
               </label>
               <p class="ll-settings-copy">{{ say('支援圖片與文字檔，每個附件上限 8 MiB。', '支持图片和文本文件，每个附件上限 8 MiB。', 'Supports images and text files up to 8 MiB each.') }}</p>
+            </div>
+          </section>
+          <section class="ll-settings-card">
+            <div class="ll-settings-card-head">{{ say('本機檔案搜尋', '本机文件搜索', 'Local file search') }}</div>
+            <div class="ll-settings-card-body">
+              <label class="ll-setting-row">{{ say('MCP 搜尋與傳送範圍', 'MCP 搜索与发送范围', 'MCP search and send scope') }}
+                <select id="ll-search-grant" :value="agentScope?.mode" :disabled="busy || !preferences['agent.enabled'] || !agentScope" @change="selectAgentScope">
+                  <option value="off">{{ say('不允許', '不允许', 'Off') }}</option>
+                  <option value="folder">{{ say('指定資料夾', '指定文件夹', 'Selected folder') }}</option>
+                  <option value="all">{{ say('整台電腦', '整台电脑', 'Entire computer') }}</option>
+                </select>
+              </label>
+              <div v-if="agentScope?.mode === 'folder'" class="ll-setting-row ll-folder-choice">
+                <span id="ll-search-root" class="selectable">{{ agentScope.folder }}</span>
+                <button id="ll-agent-folder" type="button" :disabled="busy || !preferences['agent.enabled']"
+                  @click="changeAgentScope('folder')">{{ say('選擇資料夾', '选择文件夹', 'Choose folder') }}</button>
+              </div>
+              <p class="ll-settings-copy">{{ say('MCP 可直接將此範圍內的檔案傳送到在線的已配對裝置，接收端依自己的設定處理。', 'MCP 可直接将此范围内的文件发送到在线的已配对设备，接收端按自己的设置处理。', 'MCP can send files in this scope directly to online paired devices. Each receiver applies its own acceptance settings.') }}</p>
             </div>
           </section>
           <section class="ll-settings-card">

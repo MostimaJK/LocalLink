@@ -238,6 +238,18 @@ impl Receiver {
         self.store.save_shell_preference(key, value)
     }
 
+    pub fn inbox_scope(&self) -> Result<crate::agent_bridge::Scope, String> {
+        self.store.inbox_scope()
+    }
+
+    pub fn set_inbox_scope(&self, mode: crate::agent_bridge::ScopeMode, folder: Option<&Path>) -> Result<(), String> {
+        self.store.set_inbox_scope(mode, folder)
+    }
+
+    pub fn save_inbox_bridge(&self, bridge: &crate::agent_bridge::Descriptor) -> Result<(), String> {
+        self.store.save_inbox_bridge(bridge)
+    }
+
     pub fn inbox_grant(&self, scope: InboxGrant, id: &str, grant: Option<bool>) -> Result<bool, String> {
         self.store.inbox_grant(scope, id, grant)
     }

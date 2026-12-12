@@ -128,6 +128,12 @@ impl Batch {
         Self { records: Mutex::new(records), stop: CancellationToken::new() }
     }
 
+    pub fn authorized_file(peer_id: &str, file: TransferFile, target: &Target, stamp: String) -> Self {
+        let batch = Self::new(peer_id, vec![file], target);
+        batch.update(0, |record| record.disk_identity = Some(stamp));
+        batch
+    }
+
     pub fn text(peer_id: &str, text: String, target: &Target) -> Self {
         let id = Uuid::new_v4();
         let size = text.len() as u64;
@@ -199,6 +205,9 @@ pub async fn send(
             let stamp = disk_identity(&reader, size);
             Ok::<_, io::Error>((reader, size, stamp))
         }).await.map_err(display)?.map_err(display)?;
+        if record.disk_identity.is_some() && record.disk_identity != stamp {
+            return Err("Authorized file changed before transfer".to_owned());
+        }
         total = total.checked_add(size).filter(|bytes| *bytes <= MAX_BYTES).ok_or("File selection exceeds transfer limit")?;
         record.disk_identity = stamp.clone();
         batch.update(index, |record| {

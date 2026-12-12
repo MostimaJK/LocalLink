@@ -93,6 +93,15 @@ impl LocalSearch {
         Ok(result)
     }
 
+    pub fn find_inbox(&mut self, roots: &[PathBuf], all: bool, query: &str) -> Result<search::Search, String> {
+        if self.use_index {
+            if let Ok(Some(result)) = self.everything.find_in_roots(roots, all, query) {
+                return Ok(result);
+            }
+        }
+        search::find_roots(roots, query)
+    }
+
     pub fn select(&self, path: &Path) -> Result<PathBuf, String> {
         if !self.results.contains(path) {
             return Err("Search for this item again".to_owned());

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_bridge;
 mod assets;
 mod browser_share;
 mod discovery;
@@ -199,6 +200,29 @@ fn inbox_mcp_config(app: AppHandle) -> Result<Value, String> {
         "command": dunce::simplified(&exe),
         "args": ["--mcp-inbox", database.to_str().ok_or("Could not resolve the inbox data path")?]
     } } }))
+}
+
+#[tauri::command]
+async fn inbox_scope(app: AppHandle, mode: Option<agent_bridge::ScopeMode>) -> Result<agent_bridge::Scope, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let receiver = app.state::<Arc<incoming::Receiver>>();
+        if let Some(mode) = mode {
+            let folder = if mode == agent_bridge::ScopeMode::Folder {
+                let Some(folder) = app.dialog().file().blocking_pick_folder().and_then(|folder| folder.into_path().ok()) else {
+                    return receiver.inbox_scope();
+                };
+                let folder = folder.canonicalize().map_err(|_| "Choose a search folder")?;
+                if !folder.is_dir() {
+                    return Err("Choose a search folder".to_owned());
+                }
+                Some(search::windows_display_path(&folder))
+            } else {
+                None
+            };
+            receiver.set_inbox_scope(mode, folder.as_deref())?;
+        }
+        receiver.inbox_scope()
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -777,6 +801,22 @@ where
     F: FnOnce(Arc<file_send::Batch>) -> Task + Send + 'static,
     Task: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {
+    start_job(app, peer_id, batch, action, None)
+}
+
+type JobOutcome = (Vec<file_send::Record>, Option<String>);
+
+fn start_job<F, Task>(
+    app: AppHandle,
+    peer_id: &str,
+    batch: Arc<file_send::Batch>,
+    action: F,
+    outcome: Option<tokio::sync::oneshot::Sender<JobOutcome>>,
+) -> Result<Value, String>
+where
+    F: FnOnce(Arc<file_send::Batch>) -> Task + Send + 'static,
+    Task: std::future::Future<Output = Result<(), String>> + Send + 'static,
+{
     let jobs = app.state::<jobs::Jobs>().inner().clone();
     let id = jobs.begin(peer_id, batch.clone())?;
     let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
@@ -784,10 +824,19 @@ where
         let error = action(batch.clone()).await.err();
         batch.finish(error.as_deref());
         let records = batch.snapshot();
-        let saved = tauri::async_runtime::spawn_blocking(move || receiver.save_outgoing(&records))
-            .await.map_err(|error| error.to_string()).and_then(|result| result);
+        let saved = tauri::async_runtime::spawn_blocking(move || {
+            receiver.save_outgoing(&records)?;
+            Ok::<_, String>(records)
+        }).await.map_err(|error| error.to_string()).and_then(|result| result);
         match saved {
-            Ok(()) => jobs.finish(id, error, Vec::new()),
+            Ok(records) => {
+                if let Some(outcome) = outcome {
+                    jobs.finish(id, error.clone(), Vec::new());
+                    let _ = outcome.send((records, error));
+                } else {
+                    jobs.finish(id, error, Vec::new());
+                }
+            }
             Err(error) => jobs.finish(id, Some(format!("Could not save transfer history: {error}")), batch.snapshot()),
         }
     });
@@ -886,6 +935,8 @@ fn main() {
             app.manage(peers::Peers::new(own));
             app.manage(receiver.clone());
             desktop_lifecycle::DesktopLifecycle::install(app.handle(), &receiver).map_err(std::io::Error::other)?;
+            let bridge = tauri::async_runtime::block_on(agent_bridge::Bridge::start(app.handle().clone(), &receiver));
+            app.manage(bridge);
             app.manage(Mutex::new(listener));
             let (discovery, service) = discovery::Discovery::new();
             app.manage(discovery);
@@ -901,12 +952,15 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_window_state, login_start_preference, shell_bootstrap, save_shell_preference, inbox_mcp_config, inbox_grant, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, copy_transfer_image, copy_clipboard_text, clipboard_file_selection, send_pasted_image, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_window_state, login_start_preference, shell_bootstrap, save_shell_preference, inbox_mcp_config, inbox_scope, inbox_grant, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, copy_transfer_image, copy_clipboard_text, clipboard_file_selection, send_pasted_image, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                if let Ok(bridge) = app.state::<Result<agent_bridge::Bridge, String>>().inner() {
+                    bridge.stop();
+                }
                 app.state::<discovery::Discovery>().stop();
                 app.state::<browser_share::Shares>().shutdown();
                 if let Ok(mut listener) = app.state::<Mutex<incoming::Listener>>().lock() {

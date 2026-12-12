@@ -118,6 +118,19 @@ impl Peers {
         }).collect()
     }
 
+    pub fn paired_online(&self, receiver: &Receiver) -> Result<Vec<Value>, String> {
+        let online: Vec<_> = self.entries.lock().map_err(display)?.iter()
+            .filter(|(_, peer)| peer.latest.info.protocol == "https" && peer.latest.seen.elapsed() < Duration::from_secs(45))
+            .map(|(id, peer)| (id.clone(), peer.latest.info.alias.clone())).collect();
+        let mut eligible = Vec::new();
+        for (id, alias) in online {
+            if receiver.trust(&id)?["paired"] == true {
+                eligible.push(json!({ "id": id, "alias": alias }));
+            }
+        }
+        Ok(eligible)
+    }
+
     pub async fn target(&self, peer_id: &str, identity: &Identity, info: &Value) -> Result<Target, String> {
         let (latest, manual, mut endpoints) = {
             let entries = self.entries.lock().map_err(display)?;

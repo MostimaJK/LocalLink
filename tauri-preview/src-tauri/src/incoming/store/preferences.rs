@@ -52,7 +52,7 @@ impl Store {
         self.write_preference(key, &value)
     }
 
-    fn write_preference(&self, key: &str, value: &Value) -> Result<(), String> {
+    pub(super) fn write_preference(&self, key: &str, value: &Value) -> Result<(), String> {
         let value = serde_json::to_string(value).map_err(error)?;
         if value.len() > MAX_PREFERENCE_BYTES {
             return Err("LocalLink preference is too large".to_owned());

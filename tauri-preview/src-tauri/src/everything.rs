@@ -31,11 +31,17 @@ impl Everything {
     }
 
     pub fn find(&mut self, root: &Path, query: &str) -> Result<Option<search::Search>, String> {
+        self.find_in_roots(&[root.to_owned()], false, query)
+    }
+
+    pub fn find_in_roots(&mut self, roots: &[PathBuf], all: bool, query: &str) -> Result<Option<search::Search>, String> {
         let term = search::term(query)?;
         if Path::new(query.trim()).is_absolute() {
             return Ok(None);
         }
-        let root = root.canonicalize().map_err(|_| "Choose a search folder first")?;
+        let canonical_roots: Vec<_> = roots.iter().filter_map(|root| root.canonicalize().ok()).collect();
+        let first = canonical_roots.first().ok_or("Choose a search folder first")?;
+        let root = (!all).then_some(first.as_path());
         let tools = assets::extract(&self.cache, "everything", PAYLOAD)?;
         let es = tools.join("everything-es/es.exe");
         let query_dir = QueryDirectory::create(&self.cache).map_err(|error| error.to_string())?;
@@ -44,7 +50,7 @@ impl Everything {
 
         let mut external_present = false;
         for instance in [Some("1.5a"), None] {
-            let (absent, result) = query_index(&es, instance, &root, &literal, &export);
+            let (absent, result) = query_index(&es, instance, root, &canonical_roots, &literal, &export);
             external_present |= !absent;
             if let Some(result) = result {
                 self.stop();
@@ -64,7 +70,7 @@ impl Everything {
             .join(";");
         self.start(tools.join("everything-engine/Everything.exe"), &drives)
             .map_err(|error| error.to_string())?;
-        let (_, result) = query_index(&es, Some(&self.instance), &root, &literal, &export);
+        let (_, result) = query_index(&es, Some(&self.instance), root, &canonical_roots, &literal, &export);
         Ok(result.filter(|result| !result.results.is_empty()))
     }
 
@@ -122,7 +128,7 @@ fn literal_regex(term: &str) -> String {
 }
 
 fn query_index(
-    es: &Path, instance: Option<&str>, root: &Path, literal: &str, export: &Path,
+    es: &Path, instance: Option<&str>, root: Option<&Path>, roots: &[PathBuf], literal: &str, export: &Path,
 ) -> (bool, Option<search::Search>) {
     match fs::remove_file(export) {
         Ok(()) => {}
@@ -133,9 +139,11 @@ fn query_index(
     if let Some(instance) = instance {
         command.args(["-instance", instance]);
     }
+    command.args(["-timeout", "1800"]);
+    if let Some(root) = root {
+        command.arg("-path").arg(search::windows_display_path(root));
+    }
     let result = command
-        .args(["-timeout", "1800", "-path"])
-        .arg(search::windows_display_path(root))
         .args(["-n", "51", "-sort", "date-modified-descending", "-full-path-and-name", "-utf8-bom", "-export-txt"])
         .arg(export)
         .args(["-regex", literal])
@@ -149,7 +157,7 @@ fn query_index(
                 .and_then(|file| file.take(7 * 1024 * 1024).read_to_end(&mut bytes))
                 .ok()
                 .and_then(|_| std::str::from_utf8(&bytes).ok())
-                .map(|text| search::from_index(root, text.trim_start_matches('\u{feff}').lines()));
+                .map(|text| search::from_index(roots, text.trim_start_matches('\u{feff}').lines()));
             (false, output)
         }
         Ok(status) => (status.code() == Some(ES_INSTANCE_UNAVAILABLE), None),
@@ -220,7 +228,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(20);
         let mut found = None;
         while Instant::now() < deadline {
-            let (_, result) = query_index(&es, Some(&index.instance), &canonical, &pattern, &export);
+            let (_, result) = query_index(&es, Some(&index.instance), Some(&canonical), std::slice::from_ref(&canonical), &pattern, &export);
             found = result.and_then(|result| result.paths().next().cloned());
             if found.is_some() {
                 break;

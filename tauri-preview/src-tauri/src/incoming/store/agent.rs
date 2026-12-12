@@ -1,6 +1,9 @@
 use super::{error, Store};
+use crate::agent_bridge::{Descriptor, Scope, ScopeMode};
 use rusqlite::{OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -10,6 +13,51 @@ pub enum InboxGrant {
 }
 
 impl Store {
+    pub fn inbox_scope(&self) -> Result<Scope, String> {
+        let current = self.current.lock().map_err(error)?;
+        let folder = self
+            .preference(&current, "search.folder")?
+            .and_then(|value| {
+                value
+                    .as_str()
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from)
+            });
+        let mode = if self.preference(&current, "agent.search")? == Some(Value::Bool(false)) {
+            ScopeMode::Off
+        } else if folder.is_none()
+            || self.preference(&current, "agent.searchAll")? == Some(Value::Bool(true))
+        {
+            ScopeMode::All
+        } else {
+            ScopeMode::Folder
+        };
+        Ok(Scope { mode, folder })
+    }
+
+    pub fn set_inbox_scope(&self, mode: ScopeMode, folder: Option<&Path>) -> Result<(), String> {
+        let mut current = self.current.lock().map_err(error)?;
+        let tx = current
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(error)?;
+        for (key, value) in [
+            ("agent.search", json!(mode != ScopeMode::Off)),
+            ("agent.searchAll", json!(mode == ScopeMode::All)),
+        ] {
+            tx.execute("INSERT INTO tauri_preferences VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, value.to_string())).map_err(error)?;
+        }
+        if let Some(folder) = folder {
+            tx.execute("INSERT INTO tauri_preferences VALUES ('search.folder', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [json!(folder).to_string()]).map_err(error)?;
+        }
+        tx.commit().map_err(error)
+    }
+
+    pub fn save_inbox_bridge(&self, bridge: &Descriptor) -> Result<(), String> {
+        self.write_preference("agent.nativeBridge", &json!(bridge))
+    }
+
     pub(super) fn import_agent_preferences(&mut self) -> Result<(), String> {
         let Some(source) = self.imported.as_mut() else {
             return Ok(());

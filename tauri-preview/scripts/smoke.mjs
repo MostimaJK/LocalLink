@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
@@ -13,7 +13,8 @@ const executable = process.argv[2]
 if (!executable) throw new Error('Pass the path to the preview EXE')
 // Enable the preference-changing checks only for a build with an isolated Tauri app ID.
 const verifyLifecycle = process.argv.includes('--verify-lifecycle')
-const verifyInbox = process.argv.includes('--verify-inbox')
+const verifyInboxBridge = process.argv.includes('--verify-inbox-bridge')
+const verifyInbox = verifyInboxBridge || process.argv.includes('--verify-inbox')
 const verifyMedia = verifyInbox || process.argv.includes('--verify-media')
 const profile = await mkdtemp(path.join(tmpdir(), 'locallink-webview-smoke-'))
 const reserver = createServer()
@@ -72,6 +73,7 @@ try {
   transport = new LocalSend({
     dataDir: fixture, receiveDir: path.join(fixture, 'received'),
     port: 0, discovery: false, alias: () => 'Smoke peer', accept: async () => true,
+    ...(verifyInboxBridge ? { pair: async () => true } : {}),
   })
   await transport.start()
   await page.locator('#home-connect-device').click()
@@ -125,6 +127,97 @@ try {
       assert.equal(callMcp('list_received_items').isError, true, 'an inactive inbox cannot be read')
       await enable.check()
       await page.locator('#ll-mcp-enabled:enabled').waitFor()
+      if (verifyInboxBridge) {
+        const scope = page.locator('#ll-search-grant')
+        await scope.selectOption('off')
+        await page.locator('#ll-search-grant:enabled').waitFor()
+        assert.equal(callMcp('search_local_files', { query: file }).isError, true)
+        await scope.selectOption('all')
+        await page.locator('#ll-search-grant:enabled').waitFor()
+        const invoke = (name, args) => page.evaluate(([command, values]) => window.__TAURI_INTERNALS__.invoke(command, values), [name, args])
+        const oldIndex = (await invoke('snapshot')).searchIndex
+        await invoke('set_search_index', { enabled: false })
+        const result = (name, args) => {
+          const reply = callMcp(name, args)
+          assert(!reply.isError, reply.content[0].text)
+          return JSON.parse(reply.content[0].text)
+        }
+        const folder = path.join(fixture, 'scope')
+        await mkdir(folder)
+        const scopedFile = path.join(folder, 'Authorized local file.txt')
+        const content = Buffer.from('LocalLink MCP transfer fixture')
+        await writeFile(scopedFile, content)
+        assert.equal(result('search_local_files', { query: scopedFile }).results[0].size, content.length)
+
+        // Use fixture-only settings to cover a selected directory without automating the OS picker.
+        const { DatabaseSync } = require('node:sqlite')
+        const db = new DatabaseSync(launch.args[1])
+        db.exec('PRAGMA busy_timeout=3000')
+        const keys = ['search.folder', 'agent.search', 'agent.searchAll', 'agent.nativeBridge']
+        const saved = keys.map(key => [key, db.prepare('SELECT value FROM tauri_preferences WHERE key=?').get(key)?.value])
+        const set = db.prepare('INSERT OR REPLACE INTO tauri_preferences VALUES (?, ?)')
+        try {
+          const bridge = db.prepare("SELECT value FROM tauri_preferences WHERE key='agent.nativeBridge'").get().value
+          set.run('agent.nativeBridge', JSON.stringify({ ...JSON.parse(bridge), token: 'invalid test credential' }))
+          const rejected = callMcp('list_send_devices')
+          assert.equal(rejected.isError, true)
+          assert.equal(rejected.content[0].text, 'Unauthorized')
+          set.run('agent.nativeBridge', bridge)
+          set.run('search.folder', JSON.stringify(folder))
+          set.run('agent.searchAll', 'false')
+          await page.locator('#btn-close-settings').click()
+          const peerId = await page.locator('.ll-timeline').getAttribute('data-peer-id')
+          assert(!result('list_send_devices').some(peer => peer.id === peerId))
+          assert.equal(callMcp('send_local_file', { path: scopedFile, peerId }).isError, true)
+          await page.locator('#btn-device-details').click()
+          await page.getByRole('button', { name: 'Pair device', exact: true }).click()
+          await page.getByRole('button', { name: 'Remove trust', exact: true }).waitFor()
+          assert(result('list_send_devices').some(peer => peer.id === peerId))
+          const matches = result('search_local_files', { query: 'Authorized local' }).results
+          assert.equal(matches.length, 1)
+          assert.equal(matches[0].size, content.length)
+          assert.equal(typeof matches[0].modified, 'number')
+          assert.equal(result('search_local_files', { query: file }).results.length, 0)
+          assert.equal(callMcp('send_local_file', { path: file, peerId }).isError, true)
+          // The simulated receiver runs in this Node process and must stay responsive during the send.
+          const sendReply = await new Promise((resolve, reject) => {
+            const child = execFile(launch.command, launch.args, { encoding: 'utf8', timeout: 12000, windowsHide: true },
+              (error, stdout) => error ? reject(error) : resolve(stdout))
+            child.stdin.end(JSON.stringify({
+              jsonrpc: '2.0', id: 2, method: 'tools/call',
+              params: { name: 'send_local_file', arguments: { path: scopedFile, peerId } },
+            }) + '\n')
+          })
+          const response = JSON.parse(sendReply).result
+          assert(!response.isError, response.content[0].text)
+          const sentResult = JSON.parse(response.content[0].text)
+          assert.equal(sentResult.ok, true, sentResult.error ?? 'The authorized file did not transfer')
+          assert.equal(sentResult.records[0].status, 'delivered')
+          let sent
+          for (let attempt = 0; attempt < 60 && !sent; attempt++) {
+            sent = await readFile(path.join(fixture, 'received', path.basename(scopedFile))).catch(() => null)
+            if (!sent) await delay(250)
+          }
+          assert.deepEqual(sent, content)
+          await page.getByRole('button', { name: 'Remove trust', exact: true }).click()
+          await page.getByRole('button', { name: 'Pair device', exact: true }).waitFor()
+          assert(!result('list_send_devices').some(peer => peer.id === peerId))
+          assert.equal(callMcp('send_local_file', { path: scopedFile, peerId }).isError, true)
+          await page.locator('#ll-device-details').press('Escape')
+          await page.locator('#btn-nav-settings').click()
+          await page.locator('#ll-search-grant:enabled').waitFor()
+          await scope.selectOption('off')
+          await page.locator('#ll-search-grant:enabled').waitFor()
+          assert.equal(callMcp('list_send_devices').isError, true)
+        } finally {
+          for (const [key, value] of saved) {
+            if (value === undefined) db.prepare('DELETE FROM tauri_preferences WHERE key=?').run(key)
+            else set.run(key, value)
+          }
+          db.close()
+          await invoke('set_search_index', { enabled: oldIndex })
+        }
+      }
       await page.locator('#btn-close-settings:enabled').click()
       const id = await imageCard.getAttribute('data-transfer-id')
       assert(!listInbox().some(item => item.id === id), 'a received file starts private')
@@ -216,7 +309,7 @@ try {
     for (let attempt = 0; attempt < 40 && app.exitCode === null; attempt++) await delay(125)
     assert.equal(app.exitCode, 0, 'closing with background mode disabled exited cleanly')
   }
-  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length, verifiedLifecycle: verifyLifecycle, verifiedMedia: verifyMedia, verifiedInbox: verifyInbox }))
+  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length, verifiedLifecycle: verifyLifecycle, verifiedMedia: verifyMedia, verifiedInbox: verifyInbox, verifiedInboxBridge: verifyInboxBridge }))
 } finally {
   transport?.stop()
   if (received) await unlink(received).catch(() => {})

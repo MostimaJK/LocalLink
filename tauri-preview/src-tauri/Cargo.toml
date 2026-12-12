@@ -23,7 +23,7 @@ indexmap = { version = "2", features = ["serde"] }
 futures-util = "0.3"
 tokio-util = { version = "0.7", features = ["io"] }
 if-addrs = "0.15"
-tokio = { version = "1", features = ["macros", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 localsend = { path = "vendor/localsend", features = ["discovery"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rusqlite = { version = "0.37", features = ["backup", "bundled"] }

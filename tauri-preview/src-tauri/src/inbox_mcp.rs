@@ -18,6 +18,11 @@ const SHARED: &str = "
    AND json_extract(t.record, '$.direction') = 'incoming'
    AND (item.value = 'true' OR (peer.value = 'true' AND json_extract(t.record, '$.authenticated') = 1))";
 const TOOLS: &[(&str, &str, &[(&str, &str)], &[&str])] = &[
+    ("search_local_files", "Search filenames within the configured local scope. Results include path, size and modified timestamp.",
+        &[("query", "string")], &["query"]),
+    ("list_send_devices", "List online paired devices for sending files", &[], &[]),
+    ("send_local_file", "Send one file within the configured scope to an online paired device. The receiver applies its own acceptance settings.",
+        &[("path", "string"), ("peerId", "string")], &["path", "peerId"]),
     (
         "list_devices",
         "List sources of shared inbox items",
@@ -147,6 +152,26 @@ fn call(database: &Path, name: &str, args: Value) -> Result<Value, String> {
     let read = db.transaction().map_err(db_error)?;
     if !enabled(&read, "agent.enabled", false)? {
         return Err("Agent inbox disabled in LocalLink".to_owned());
+    }
+    if matches!(
+        name,
+        "search_local_files" | "list_send_devices" | "send_local_file"
+    ) {
+        if !enabled(&read, "agent.search", true)? {
+            return Err("MCP file search disabled".to_owned());
+        }
+        let bridge: Option<String> = read
+            .query_row(
+                "SELECT value FROM tauri_preferences WHERE key = 'agent.nativeBridge'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let bridge = serde_json::from_str(&bridge.ok_or("Open LocalLink first")?)
+            .map_err(|_| "Open LocalLink first")?;
+        drop(read);
+        return crate::agent_bridge::call(bridge, name, args).map(|value| text(value.to_string()));
     }
     match name {
         "list_devices" => {
