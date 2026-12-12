@@ -149,6 +149,9 @@ export interface PreviewDesktop {
   openTransferFile(id: string, reveal: boolean): Promise<void>
   transferRows(filters: TransferFilters): Promise<TransferPage>
   removeTransferRecord(id: string): Promise<void>
+  readonly hasInboxMcp: boolean
+  inboxMcpConfig(): Promise<{ mcpServers: Record<string, { command: string; args: string[] }> }>
+  inboxGrant(scope: 'item' | 'device', id: string, grant?: boolean): Promise<boolean>
   previewTransferFile(id: string): Promise<string>
   copyTransferImage(id: string): Promise<boolean>
   copyText(text: string): Promise<void>
@@ -202,6 +205,9 @@ export const desktop: PreviewDesktop = {
   openTransferFile: (id, reveal) => invoke('open_transfer_file', { id, reveal }),
   transferRows: filters => invoke('transfer_rows', { filters }),
   removeTransferRecord: id => invoke('remove_transfer_record', { id }),
+  hasInboxMcp: !electron?.previewCall,
+  inboxMcpConfig: () => invoke('inbox_mcp_config'),
+  inboxGrant: (scope, id, grant) => invoke('inbox_grant', { scope, id, grant }),
   previewTransferFile: id => invoke('preview_transfer_file', { id }),
   copyTransferImage: id => invoke('copy_transfer_image', { id }),
   copyText: text => electron?.previewCall ? navigator.clipboard.writeText(text) : invoke('copy_clipboard_text', { text }),

@@ -16,6 +16,7 @@ const limit = ref(10)
 const busy = ref(false)
 const loginStart = ref<boolean>()
 const message = ref('')
+const agentCopied = ref(false)
 const say = (tw: string, cn: string, en: string) => words(props.locale, tw, cn, en)
 const t = (key: string) => label(props.locale, key)
 const tabs = computed(() => [
@@ -23,6 +24,7 @@ const tabs = computed(() => [
   { name: 'everything', icon: 'Search' as const, title: 'Everything' },
   { name: 'appearance', icon: 'Palette' as const, title: t('s2') },
   { name: 'advanced', icon: 'Network' as const, title: say('診斷', '诊断', 'Diagnostics') },
+  ...(desktop.hasInboxMcp ? [{ name: 'agent', icon: 'Files' as const, title: 'MCP' }] : []),
   { name: 'about', icon: 'Info' as const, title: t('s8') },
 ])
 const themes = computed(() => [
@@ -36,6 +38,7 @@ watch(() => props.preferences['locallink.largeTransferGB'], value => { limit.val
 
 function open() {
   message.value = ''
+  agentCopied.value = false
   dialog.value?.showModal()
   void act(async () => { loginStart.value = await configureLoginStart() })
 }
@@ -54,6 +57,7 @@ function store<K extends keyof ShellPreferences>(key: K, value: NonNullable<Shel
   })
 }
 type SwitchPreference = 'locallink.runInBackground' | 'locallink.openAfterReceive' | 'locallink.transferNotifications'
+  | 'agent.enabled' | 'agent.attachments'
 function changeSwitch(key: SwitchPreference, event: Event, fallback = false) {
   const input = event.target as HTMLInputElement
   void act(async () => {
@@ -93,6 +97,14 @@ function searchFolder() {
 function searchIndex(event: Event) {
   const enabled = (event.target as HTMLInputElement).checked
   void act(async () => { await desktop.setSearchIndex(enabled); emit('changed') })
+}
+function copyInboxConfig() {
+  agentCopied.value = false
+  void act(async () => {
+    const config = await desktop.inboxMcpConfig()
+    await desktop.copyText(JSON.stringify(config, null, 2))
+    agentCopied.value = true
+  })
 }
 function importProfile() {
   void act(async () => {
@@ -216,6 +228,33 @@ defineExpose({ open })
             </button>
           </div>
         </section>
+        <template v-else-if="tab === 'agent'">
+          <section class="ll-settings-card">
+            <div class="ll-settings-card-head">{{ say('讀取權限', '读取权限', 'Read permissions') }}</div>
+            <div class="ll-settings-card-body">
+              <label class="ll-setting-row">{{ say('啟用 MCP 存取', '启用 MCP 访问', 'Enable MCP access') }}
+                <input id="ll-mcp-enabled" type="checkbox" :disabled="busy"
+                  :checked="preferences['agent.enabled'] === true" @change="changeSwitch('agent.enabled', $event)">
+              </label>
+              <p class="ll-settings-copy">{{ say('右鍵點選收件可單獨授權，也可在裝置詳情中授權該裝置已驗證的收件。', '右键点击收到的消息或文件可单独授权，也可在设备详情中授权该设备已验证的收件。', 'Right-click a received item to grant access, or authorize authenticated items from a device in its details.') }}</p>
+              <label class="ll-setting-row">{{ say('允許讀取附件內容', '允许读取附件内容', 'Allow reading attachment contents') }}
+                <input id="ll-mcp-attachments" type="checkbox" :disabled="busy || !preferences['agent.enabled']"
+                  :checked="preferences['agent.attachments'] !== false" @change="changeSwitch('agent.attachments', $event, true)">
+              </label>
+              <p class="ll-settings-copy">{{ say('支援圖片與文字檔，每個附件上限 8 MiB。', '支持图片和文本文件，每个附件上限 8 MiB。', 'Supports images and text files up to 8 MiB each.') }}</p>
+            </div>
+          </section>
+          <section class="ll-settings-card">
+            <div class="ll-settings-card-head">{{ say('用戶端設定', '客户端配置', 'Client configuration') }}</div>
+            <div class="ll-settings-card-body">
+              <div class="ll-setting-row ll-mcp-config-line">
+                <p class="ll-settings-copy">{{ say('將 JSON 設定貼到支援 stdio 的本機 MCP 用戶端。', '将 JSON 配置粘贴到支持 stdio 的本机 MCP 客户端。', 'Paste the JSON configuration into a local MCP client that supports stdio.') }}</p>
+                <span v-if="agentCopied" role="status">{{ say('已複製', '已复制', 'Copied') }}</span>
+                <button id="ll-mcp-copy" type="button" :disabled="busy" @click="copyInboxConfig">{{ say('複製配置', '复制配置', 'Copy configuration') }}</button>
+              </div>
+            </div>
+          </section>
+        </template>
         <section v-else class="ll-settings-card">
           <div class="ll-settings-card-head"><ShellIcon name="Info" />LocalLink {{ version }}</div>
           <div class="ll-settings-card-body">

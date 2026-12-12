@@ -6,7 +6,7 @@ import ShellIcon from './ShellIcon.vue'
 import { words } from './labels'
 import { activeTransfer, size, transferStatus } from './transfer-ui'
 
-const props = defineProps<{ record: TransferRecord; locale: Locale; peerName: string; canSend: boolean; pending?: boolean }>()
+const props = defineProps<{ record: TransferRecord; locale: Locale; peerName: string; canSend: boolean; pending?: boolean; inboxGrants?: boolean }>()
 const emit = defineEmits<{ cancel: []; retry: []; open: [reveal: boolean]; copy: [text: string] }>()
 const live = computed(() => activeTransfer.has(props.record.status))
 const done = computed(() => ['delivered', 'received'].includes(props.record.status))
@@ -16,6 +16,11 @@ const image = computed(() => done.value && Boolean(props.record.path) && !props.
   && /\.(png|jpe?g|webp|gif)$/i.test(props.record.name))
 const bubble = ref<HTMLElement>()
 const thumbnail = ref('')
+const grantMenu = ref<HTMLElement>()
+const grant = ref<boolean>()
+const grantError = ref('')
+const grantBusy = ref(false)
+const mayGrant = computed(() => props.inboxGrants && props.record.direction === 'incoming' && props.record.status === 'received')
 const notice = ref('')
 const copyFailed = ref(false)
 const copying = ref(false)
@@ -40,6 +45,34 @@ watchPostEffect(cleanup => {
   observer.observe(node)
   cleanup(() => { current = false; observer.disconnect() })
 })
+
+async function openGrant(event: MouseEvent) {
+  const menu = grantMenu.value
+  if (!mayGrant.value || !menu) return
+  event.preventDefault()
+  if (grantBusy.value) return
+  const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  menu.style.left = `clamp(0px, ${event.clientX || bounds.left}px, 100vw - 250px)`
+  menu.style.top = `clamp(0px, ${event.clientY || bounds.top}px, 100vh - 104px)`
+  grant.value = undefined
+  grantError.value = ''
+  grantBusy.value = true
+  if (!menu.matches(':popover-open')) menu.showPopover()
+  try { grant.value = await desktop.inboxGrant('item', props.record.id) }
+  catch (error) { grantError.value = String(error) }
+  finally { grantBusy.value = false }
+}
+
+async function updateGrant() {
+  if (grant.value === undefined || grantBusy.value) return
+  grantBusy.value = true
+  grantError.value = ''
+  try {
+    grant.value = await desktop.inboxGrant('item', props.record.id, !grant.value)
+    grantMenu.value?.hidePopover()
+  } catch (error) { grantError.value = String(error) }
+  finally { grantBusy.value = false }
+}
 
 async function copyImage() {
   copying.value = true
@@ -68,7 +101,7 @@ const say = (tw: string, cn: string, en: string) => words(props.locale, tw, cn, 
 
 <template>
   <article class="ll-transfer" :class="record.direction === 'incoming' ? 'll-incoming' : 'll-outgoing'"
-    :data-transfer-id="record.id" :data-status="record.status">
+    :data-transfer-id="record.id" :data-status="record.status" :tabindex="mayGrant ? 0 : undefined" @contextmenu="openGrant">
     <div ref="bubble" class="ll-bubble" :class="{ 'll-active-transfer': live }">
       <p v-if="record.kind === 'text'" class="ll-text-content selectable" dir="auto">{{ record.text }}</p>
       <img v-if="thumbnail" class="ll-image-preview" :src="thumbnail" :alt="record.name">
@@ -85,7 +118,13 @@ const say = (tw: string, cn: string, en: string) => words(props.locale, tw, cn, 
       </div>
       <div v-if="live && record.size" class="ll-progress">
         <progress :max="record.size" :value="Math.min(record.bytes ?? 0, record.size)" :aria-label="transferStatus(record.status, locale)" />
-        <small>{{ size(record.bytes, locale) }} / {{ size(record.size, locale) }}<template v-if="record.rate"> · {{ size(record.rate, locale) }}/s</template></small>
+        <small>{{ size(record.bytes, locale) }} / {{ size(record.size, locale) }}<template v-if="record.rate"> · {{ size(record.rate, locale) }}/s</template>
+
+<style scoped>
+.ll-inbox-grant { margin:0; position:fixed; min-width:180px; max-width:250px; padding:8px; border:1px solid var(--border-subtle); border-radius:8px; background:var(--bg-surface); color:var(--text-primary); box-shadow:var(--shadow-xl); }
+.ll-inbox-grant button { width:100%; padding:7px 10px; text-align:start; }
+.ll-inbox-grant button:hover { background:var(--bg-hover); }
+</style></small>
       </div>
       <div v-if="retry || (done && (record.path || record.kind === 'text'))" class="ll-file-actions">
         <button v-if="retry" type="button" :disabled="!canSend || pending" @click="emit('retry')">
@@ -103,9 +142,22 @@ const say = (tw: string, cn: string, en: string) => words(props.locale, tw, cn, 
       <span v-if="notice" class="ll-copy-notice ll-copy-inside" :class="{ 'll-error': copyFailed }" role="status">{{ notice }}</span>
       <p v-if="record.error" class="ll-error-detail selectable" dir="auto">{{ record.error }}</p>
     </div>
+    <div v-if="mayGrant" ref="grantMenu" popover class="ll-inbox-grant">
+      <button v-if="grant !== undefined" type="button" :disabled="grantBusy" @click="updateGrant">
+        {{ grant ? say('撤銷此項 MCP 授權', '撤销此项 MCP 授权', 'Revoke this item’s MCP grant') : say('允許 MCP 讀取此收件', '允许 MCP 读取此收件', 'Allow MCP to read this item') }}
+      </button>
+      <p v-if="grantError" role="alert">{{ grantError }}</p>
+      <p v-else-if="grantBusy" role="status">{{ say('載入中', '加载中', 'Loading') }}</p>
+    </div>
     <div class="ll-message-meta">
       {{ record.direction === 'incoming' ? peerName : say('本裝置', '本设备', 'This device') }}
       <time v-if="time" :datetime="time.toISOString()"> · {{ time.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) }}</time>
     </div>
   </article>
 </template>
+
+<style scoped>
+.ll-inbox-grant { margin:0; position:fixed; min-width:180px; max-width:250px; padding:8px; border:1px solid var(--border-subtle); border-radius:8px; background:var(--bg-surface); color:var(--text-primary); box-shadow:var(--shadow-xl); }
+.ll-inbox-grant button { width:100%; padding:7px 10px; text-align:start; }
+.ll-inbox-grant button:hover { background:var(--bg-hover); }
+</style>

@@ -1,4 +1,6 @@
+mod agent;
 mod devices;
+pub use agent::InboxGrant;
 mod history;
 mod preferences;
 mod transfer_center;
@@ -38,7 +40,12 @@ impl Store {
              CREATE TABLE IF NOT EXISTS profile_import (id INTEGER PRIMARY KEY CHECK(id=1));
              CREATE TABLE IF NOT EXISTS tauri_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS known_devices (peer_id TEXT PRIMARY KEY, reported TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '{}');
-             CREATE TABLE IF NOT EXISTS device_profile_import (id INTEGER PRIMARY KEY CHECK(id=1));",
+             CREATE TABLE IF NOT EXISTS device_profile_import (id INTEGER PRIMARY KEY CHECK(id=1));
+             CREATE TABLE IF NOT EXISTS agent_profile_import (id INTEGER PRIMARY KEY CHECK(id=1));
+             CREATE TRIGGER IF NOT EXISTS revoke_deleted_inbox_item AFTER DELETE ON transfers
+             BEGIN
+                 DELETE FROM tauri_preferences WHERE key = 'agent.item.' || OLD.id;
+             END;",
         ).map_err(error)?;
         let imported_path = database.with_file_name(crate::profile::PROFILE).join("orbit.db");
         let imported = if imported_path.is_file() {
@@ -49,6 +56,7 @@ impl Store {
         let mut store = Self { current: Mutex::new(connection), imported };
         store.import_history()?;
         store.import_device_directory()?;
+        store.import_agent_preferences()?;
         Ok(store)
     }
 

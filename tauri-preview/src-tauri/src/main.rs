@@ -9,6 +9,7 @@ mod login_start;
 mod everything;
 mod file_send;
 mod identity;
+mod inbox_mcp;
 mod jobs;
 mod incoming;
 mod incoming_disk;
@@ -188,6 +189,25 @@ async fn save_shell_preference(app: AppHandle, key: String, value: Value) -> Res
         }
         Ok(())
     }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn inbox_mcp_config(app: AppHandle) -> Result<Value, String> {
+    let database = app.path().app_local_data_dir().map_err(|error| error.to_string())?.join("preview.sqlite");
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ok(json!({ "mcpServers": { "locallink-inbox": {
+        "command": dunce::simplified(&exe),
+        "args": ["--mcp-inbox", database.to_str().ok_or("Could not resolve the inbox data path")?]
+    } } }))
+}
+
+#[tauri::command]
+async fn inbox_grant(
+    app: AppHandle, scope: incoming::InboxGrant, id: String, grant: Option<bool>,
+) -> Result<bool, String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.inbox_grant(scope, &id, grant))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -830,6 +850,18 @@ fn start_discovery(
 }
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "--mcp-inbox") {
+        let Some(database) = args.next().map(PathBuf::from).filter(|path| path.is_absolute()) else {
+            eprintln!("Pass the absolute LocalLink inbox database path");
+            std::process::exit(2);
+        };
+        if let Err(error) = inbox_mcp::run(&database) {
+            eprintln!("LocalLink inbox MCP: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if tauri::webview_version().is_err() {
         missing_webview();
         return;
@@ -869,7 +901,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_window_state, login_start_preference, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, copy_transfer_image, copy_clipboard_text, clipboard_file_selection, send_pasted_image, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_window_state, login_start_preference, shell_bootstrap, save_shell_preference, inbox_mcp_config, inbox_grant, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, copy_transfer_image, copy_clipboard_text, clipboard_file_selection, send_pasted_image, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

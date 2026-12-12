@@ -10,7 +10,7 @@ import { activeTransfer } from './transfer-ui'
 
 type Draft = { text: string; paths: string[]; query: string; offset: number; scroll: number; follow: boolean }
 const props = withDefaults(defineProps<{
-  peer: DeviceEntry; transfers: TransferRecord[]; offers: TransferOffer[]; locale: Locale; enterToSend?: boolean; enabled?: boolean
+  peer: DeviceEntry; transfers: TransferRecord[]; offers: TransferOffer[]; locale: Locale; enterToSend?: boolean; enabled?: boolean; inboxGrants?: boolean
 }>(), { enterToSend: true, enabled: true })
 const emit = defineEmits<{ changed: []; details: [device: DeviceEntry]; search: [peerId: string]; windowError: [error: unknown] }>()
 const drafts = reactive(new Map<string, Draft>())
@@ -294,13 +294,13 @@ onUnmounted(() => {
         <details v-else-if="entry.count" class="ll-transfer ll-batch-details">
           <summary>{{ say('檔案明細', '文件明细', 'File details') }} · {{ entry.count }}</summary>
           <TransferBubble v-for="record in entry.rows" :key="record.id" :record="record" :locale="locale" :peer-name="peerName"
-            :can-send="canSend" :pending="operations.has(record.id)"
+            :can-send="canSend" :pending="operations.has(record.id)" :inbox-grants="inboxGrants"
             @open="reveal => operate(record.id, () => desktop.openTransferFile(record.id, reveal))"
             @copy="text => operate(record.id, () => desktop.copyText(text))"
             @retry="operate(record.id, () => desktop.retry(record.id))" @cancel="operate(record.id, () => desktop.cancel(record.id))" />
         </details>
         <TransferBubble v-else :record="entry.rows[0]" :locale="locale" :peer-name="peerName" :can-send="canSend"
-          :pending="operations.has(entry.id)"
+          :pending="operations.has(entry.id)" :inbox-grants="inboxGrants"
           @open="reveal => operate(entry.id, () => desktop.openTransferFile(entry.id, reveal))"
           @copy="text => operate(entry.id, () => desktop.copyText(text))"
           @retry="operate(entry.id, () => desktop.retry(entry.id))" @cancel="operate(entry.id, () => desktop.cancel(entry.id))" />

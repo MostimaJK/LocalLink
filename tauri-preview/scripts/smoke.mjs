@@ -13,7 +13,8 @@ const executable = process.argv[2]
 if (!executable) throw new Error('Pass the path to the preview EXE')
 // Enable the preference-changing checks only for a build with an isolated Tauri app ID.
 const verifyLifecycle = process.argv.includes('--verify-lifecycle')
-const verifyMedia = process.argv.includes('--verify-media')
+const verifyInbox = process.argv.includes('--verify-inbox')
+const verifyMedia = verifyInbox || process.argv.includes('--verify-media')
 const profile = await mkdtemp(path.join(tmpdir(), 'locallink-webview-smoke-'))
 const reserver = createServer()
 await new Promise(resolve => reserver.listen(0, '127.0.0.1', resolve))
@@ -103,6 +104,46 @@ try {
     const imageCard = page.locator('.ll-transfer').filter({ hasText: filename })
     await imageCard.getByRole('button', { name: 'Copy image' }).waitFor()
     await imageCard.locator('img.ll-image-preview').waitFor({ timeout: 10000 })
+    if (verifyInbox) {
+      const config = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('inbox_mcp_config'))
+      const launch = config.mcpServers['locallink-inbox']
+      assert.equal(path.resolve(launch.command), path.resolve(executable))
+      assert.equal(launch.args[0], '--mcp-inbox')
+      const mcp = (method, params) => JSON.parse(execFileSync(launch.command, launch.args, {
+        input: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) + '\n',
+        encoding: 'utf8', timeout: 8000, windowsHide: true,
+      })).result
+      const callMcp = (name, args = {}) => mcp('tools/call', { name, arguments: args })
+      const listInbox = () => JSON.parse(callMcp('list_received_items', { kind: 'file' }).content[0].text)
+      assert.equal(mcp('initialize').serverInfo.name, 'locallink-inbox')
+      assert(mcp('tools/list').tools.some(tool => tool.name === 'read_attachment'))
+      await page.locator('#btn-nav-settings').click()
+      await page.getByRole('button', { name: 'MCP', exact: true }).click()
+      const enable = page.locator('#ll-mcp-enabled')
+      await enable.uncheck()
+      await page.locator('#ll-mcp-enabled:enabled').waitFor()
+      assert.equal(callMcp('list_received_items').isError, true, 'an inactive inbox cannot be read')
+      await enable.check()
+      await page.locator('#ll-mcp-enabled:enabled').waitFor()
+      await page.locator('#btn-close-settings:enabled').click()
+      const id = await imageCard.getAttribute('data-transfer-id')
+      assert(!listInbox().some(item => item.id === id), 'a received file starts private')
+      await imageCard.click({ button: 'right' })
+      await page.getByRole('button', { name: 'Allow MCP to read this item' }).click()
+      await imageCard.locator('.ll-inbox-grant:popover-open').waitFor({ state: 'detached' })
+      assert(listInbox().some(item => item.id === id))
+      assert.equal(callMcp('read_attachment', { id }).content[0].data, bytes.toString('base64'))
+      await writeFile(received, 'replaced after receipt')
+      assert.equal(callMcp('read_attachment', { id }).isError, true, 'the inbox rejects an altered attachment')
+      await imageCard.click({ button: 'right' })
+      await page.getByRole('button', { name: 'Revoke this item’s MCP grant' }).click()
+      await imageCard.locator('.ll-inbox-grant:popover-open').waitFor({ state: 'detached' })
+      assert(!listInbox().some(item => item.id === id), 'revoking the grant removes the item')
+      await page.locator('#btn-nav-settings').click()
+      await enable.uncheck()
+      await page.locator('#ll-mcp-enabled:enabled').waitFor()
+      await page.locator('#btn-close-settings:enabled').click()
+    }
     const peerId = await page.locator('.ll-timeline').getAttribute('data-peer-id')
     const job = await page.evaluate(async ([peer, values]) => {
       const body = new Uint8Array(values)
@@ -175,7 +216,7 @@ try {
     for (let attempt = 0; attempt < 40 && app.exitCode === null; attempt++) await delay(125)
     assert.equal(app.exitCode, 0, 'closing with background mode disabled exited cleanly')
   }
-  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length, verifiedLifecycle: verifyLifecycle, verifiedMedia: verifyMedia }))
+  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length, verifiedLifecycle: verifyLifecycle, verifiedMedia: verifyMedia, verifiedInbox: verifyInbox }))
 } finally {
   transport?.stop()
   if (received) await unlink(received).catch(() => {})

@@ -1,5 +1,5 @@
 mod store;
-pub use store::TransferFilters;
+pub use store::{InboxGrant, TransferFilters};
 
 use crate::{file_send, identity::Identity, incoming_disk::{self, Failure, Progress, Upload}};
 use bytes::Bytes;
@@ -236,6 +236,10 @@ impl Receiver {
 
     pub fn save_shell_preference(&self, key: &str, value: Value) -> Result<(), String> {
         self.store.save_shell_preference(key, value)
+    }
+
+    pub fn inbox_grant(&self, scope: InboxGrant, id: &str, grant: Option<bool>) -> Result<bool, String> {
+        self.store.inbox_grant(scope, id, grant)
     }
 
     pub fn profile_loaded(&self) -> bool {

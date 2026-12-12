@@ -41,6 +41,7 @@ const device = computed<DeviceEntry | undefined>(() => deviceId.value
   : undefined)
 const current = computed(() => page.value === 'room' ? `web-room:${roomId.value}` : page.value === 'devices' && showDevice.value ? deviceId.value : '')
 const incoming = computed(() => view.value?.offers ?? [])
+const inboxGrants = desktop.hasInboxMcp
 const shareOffers = computed(() => shareDialogOpen.value ? incoming.value.filter(offer => offer.peerId?.startsWith('web-room:')) : [])
 const inbox = computed(() => incoming.value.filter(offer =>
   (!current.value || offer.peerId !== current.value) && !shareOffers.value.includes(offer)))
@@ -184,7 +185,7 @@ onUnmounted(() => {
       </div>
     </template>
     <template #devices>
-      <DeviceSidebar v-if="view" ref="sidebar" :view="view" :locale="locale" :active-id="current"
+      <DeviceSidebar v-if="view" ref="sidebar" :view="view" :locale="locale" :active-id="current" :inbox-grants="inboxGrants"
         @view="replaceView" @select="select" @share="sharePanel?.open()" @history="history()" @collapse="collapsed = true" />
     </template>
     <template #shareBar>
@@ -206,7 +207,7 @@ onUnmounted(() => {
         {{ say('已複製設定，重新啟動後將載入。', '已复制设置，重启后将加载。', 'Profile copied. Restart LocalLink to use it.') }}
       </div>
       <DeviceConversation v-if="view && device" v-show="page === 'devices' && showDevice" :peer="device"
-        :transfers="view.transfers" :offers="incoming" :locale="locale"
+        :transfers="view.transfers" :offers="incoming" :locale="locale" :inbox-grants="inboxGrants"
         :enabled="page === 'devices' && showDevice && !shareDialogOpen" :enter-to-send="bootstrap.preferences.settings?.enterToSend !== false"
         @changed="refresh" @details="entry => sidebar?.edit(entry)" @search="id => search?.open(id)" @window-error="report" />
       <BrowserConversation v-if="page === 'room'" :room="room" :locale="locale"

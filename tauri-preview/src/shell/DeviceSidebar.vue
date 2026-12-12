@@ -6,7 +6,7 @@ import ShellIcon from './ShellIcon.vue'
 import { label, words } from './labels'
 
 type Scope = 'nearby' | 'favorites' | 'history'
-const props = defineProps<{ view: PreviewSnapshot; locale: Locale; activeId?: string }>()
+const props = defineProps<{ view: PreviewSnapshot; locale: Locale; activeId?: string; inboxGrants?: boolean }>()
 const emit = defineEmits<{
   select: [id: string]; view: [value: PreviewSnapshot]; share: []; history: []; collapse: []
 }>()
@@ -25,6 +25,7 @@ const detailsDialog = ref<HTMLDialogElement>()
 const details = ref<DeviceEntry>()
 const currentDetails = computed(() => known.value.find(device => device.userId === details.value?.userId) ?? details.value)
 const alias = ref('')
+const agentGrant = ref<boolean>()
 const type = ref('unknown')
 const editing = ref(false)
 const editError = ref('')
@@ -167,6 +168,30 @@ async function changeTrust(action: 'pair' | 'auto' | 'revoke') {
   } finally {
     editing.value = false
   }
+}
+
+watch([() => props.inboxGrants, () => details.value?.userId], async ([enabled, id], _, cleanup) => {
+  agentGrant.value = undefined
+  if (!enabled || !id?.startsWith('localsend:')) return
+  let current = true
+  cleanup(() => { current = false })
+  try {
+    const granted = await desktop.inboxGrant('device', id)
+    if (current) agentGrant.value = granted
+  } catch (error) {
+    if (current) editError.value = String(error)
+  }
+})
+
+async function setDeviceGrant(event: Event) {
+  const id = details.value?.userId
+  if (!id || editing.value) return
+  const input = event.target as HTMLInputElement
+  editing.value = true
+  editError.value = ''
+  try { agentGrant.value = await desktop.inboxGrant('device', id, input.checked) }
+  catch (error) { editError.value = String(error); input.checked = agentGrant.value === true }
+  finally { editing.value = false }
 }
 
 function edit(device: DeviceEntry) {
@@ -329,6 +354,11 @@ async function copyEndpoint(endpoint: string) {
             <button type="button" :disabled="editing" @click="changeTrust('revoke')">{{ say('移除信任', '移除信任', 'Remove trust') }}</button>
           </template>
         </section>
+        <label v-if="inboxGrants && currentDetails?.userId.startsWith('localsend:')">
+          <input id="ll-agent-device" type="checkbox" :checked="agentGrant === true"
+            :disabled="editing || agentGrant === undefined" @change="setDeviceGrant">
+          {{ say('允許 MCP 讀取此裝置的已驗證收件', '允许 MCP 读取此设备的已验证收件', 'Allow MCP to read authenticated items from this device') }}
+        </label>
         <p role="alert">{{ editError }}</p>
         <div class="ll-device-actions">
           <button type="button" :disabled="editing" @click="detailsDialog?.close()">{{ t('s28') }}</button>

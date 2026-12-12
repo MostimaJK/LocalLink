@@ -39,6 +39,7 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
              id TEXT PRIMARY KEY, peerId TEXT, startedAt INTEGER, name TEXT, status TEXT, direction TEXT, payload TEXT);
          INSERT INTO users VALUES ('user', '原版昵称');
          INSERT INTO friends VALUES ('localsend:fixture', '已知设备'), ('localsend:other', '其他账号的设备');
+         INSERT INTO settings VALUES ('agent.enabled', 'true'), ('agent.item.empty-receipt', 'true'), ('agent.bridge', '{}');
          INSERT INTO settings VALUES ('lastActiveUserId', '\"user\"');
          INSERT INTO settings VALUES ('userChatIds', '{\"user\":[\"localsend:fixture\"]}');
          INSERT INTO settings VALUES ('locallink.device.user.localsend:fixture', '{\"alias\":\"旧备注\",\"favorite\":true,\"type\":\"laptop\"}');
@@ -56,6 +57,12 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
     let database = target.join("preview.sqlite");
     let store = Store::open(&database).unwrap();
     assert_eq!(store.alias().unwrap().as_deref(), Some("原版昵称"));
+    assert_eq!(store.shell_preferences().unwrap()["agent.enabled"], true);
+    assert!(store.inbox_grant(super::InboxGrant::Item, "empty-receipt", None).unwrap());
+    assert!(store.inbox_grant(super::InboxGrant::Item, "interrupted", Some(true)).is_err());
+    store.save_shell_preference("agent.enabled", json!(false)).unwrap();
+    assert!(!store.inbox_grant(super::InboxGrant::Item, "empty-receipt", Some(false)).unwrap());
+    assert_eq!(store.current.lock().unwrap().query_row("SELECT count(*) FROM tauri_preferences WHERE key='agent.bridge'", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
     assert_eq!(store.shell_preferences().unwrap()["settings"]["newUI"], true);
     assert_eq!(store.shell_preferences().unwrap()["locallink.language"], "zh-Hans");
     assert!(store.save_shell_preference("locallink.trust.localsend:fixture", json!({})).is_err());
@@ -101,6 +108,7 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
 
     let reopened = Store::open(&database).unwrap();
     assert_eq!(reopened.shell_preferences().unwrap()["settings"]["theme"], "dark");
+    assert!(!reopened.inbox_grant(super::InboxGrant::Item, "empty-receipt", None).unwrap());
     let known = reopened.device_directory(&[]).unwrap();
     assert_eq!(known[0]["username"], "当前广播名");
     assert_eq!(known[0]["metadata"]["alias"], "新备注");

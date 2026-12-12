@@ -12,6 +12,8 @@ export interface ShellPreferences {
   'locallink.runInBackground'?: boolean
   'locallink.openAfterReceive'?: boolean
   'locallink.transferNotifications'?: boolean
+  'agent.enabled'?: boolean
+  'agent.attachments'?: boolean
 }
 
 export interface ShellBootstrap {
