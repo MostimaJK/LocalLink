@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { desktop, type PreviewSnapshot } from '../desktop'
 import type { Locale, ShellPreferences } from './bridge'
-import { saveShellPreference } from './bridge'
+import { configureLoginStart, saveShellPreference } from './bridge'
 import { label, words } from './labels'
 import ShellIcon from './ShellIcon.vue'
 import { size } from './transfer-ui'
@@ -14,6 +14,7 @@ const tab = ref('account')
 const directory = ref('')
 const limit = ref(10)
 const busy = ref(false)
+const loginStart = ref<boolean>()
 const message = ref('')
 const say = (tw: string, cn: string, en: string) => words(props.locale, tw, cn, en)
 const t = (key: string) => label(props.locale, key)
@@ -36,6 +37,7 @@ watch(() => props.preferences['locallink.largeTransferGB'], value => { limit.val
 function open() {
   message.value = ''
   dialog.value?.showModal()
+  void act(async () => { loginStart.value = await configureLoginStart() })
 }
 async function act(action: () => Promise<void>) {
   if (busy.value) return
@@ -49,6 +51,26 @@ function store<K extends keyof ShellPreferences>(key: K, value: NonNullable<Shel
   void act(async () => {
     await saveShellPreference(key, value)
     emit('preference', key, value)
+  })
+}
+type SwitchPreference = 'locallink.runInBackground' | 'locallink.openAfterReceive' | 'locallink.transferNotifications'
+function changeSwitch(key: SwitchPreference, event: Event, fallback = false) {
+  const input = event.target as HTMLInputElement
+  void act(async () => {
+    try {
+      await saveShellPreference(key, input.checked)
+      emit('preference', key, input.checked)
+    } catch (error) {
+      input.checked = props.preferences[key] ?? fallback
+      throw error
+    }
+  })
+}
+function changeLoginStart(event: Event) {
+  const input = event.target as HTMLInputElement
+  void act(async () => {
+    try { loginStart.value = await configureLoginStart(input.checked) }
+    finally { input.checked = loginStart.value === true }
   })
 }
 function appearance(key: string, value: unknown) {
@@ -105,6 +127,18 @@ defineExpose({ open })
                 </select>
               </label>
               <dl><dt>{{ t('s1') }}</dt><dd>{{ view.alias }}</dd></dl>
+              <label class="ll-setting-row">{{ say('關閉視窗後於背景執行', '关闭窗口后在后台运行', 'Keep running after closing the window') }}
+                <input id="ll-run-in-background" type="checkbox" role="switch" class="ll-switch" :disabled="busy"
+                  :checked="preferences['locallink.runInBackground'] === true" @change="changeSwitch('locallink.runInBackground', $event)">
+              </label>
+              <label class="ll-setting-row">{{ say('登入 Windows 時啟動', '登录 Windows 时启动', 'Start when I sign in to Windows') }}
+                <input id="ll-login-start" type="checkbox" role="switch" class="ll-switch" :disabled="busy || loginStart === undefined"
+                  :checked="loginStart === true" @change="changeLoginStart">
+              </label>
+              <label class="ll-setting-row">{{ say('傳輸通知', '传输通知', 'Transfer notifications') }}
+                <input id="ll-transfer-notifications" type="checkbox" role="switch" class="ll-switch" :disabled="busy"
+                  :checked="preferences['locallink.transferNotifications'] !== false" @change="changeSwitch('locallink.transferNotifications', $event, true)">
+              </label>
             </div>
           </section>
           <section class="ll-settings-card">
@@ -118,6 +152,10 @@ defineExpose({ open })
                   <button v-if="directory.trim() !== view.receiveDir" type="submit" :disabled="busy">{{ say('儲存', '保存', 'Save') }}</button>
                 </div>
               </form>
+              <label class="ll-setting-row">{{ say('接收後顯示檔案位置', '接收后显示文件位置', 'Show file location after receiving') }}
+                <input id="ll-open-after-receive" type="checkbox" role="switch" class="ll-switch" :disabled="busy"
+                  :checked="preferences['locallink.openAfterReceive'] === true" @change="changeSwitch('locallink.openAfterReceive', $event)">
+              </label>
               <form class="ll-setting-row" @submit.prevent="store('locallink.largeTransferGB', limit)">
                 <label for="ll-large-transfer">{{ say('大檔案確認門檻 (GB)', '大文件确认门槛 (GB)', 'Large transfer confirmation threshold (GB)') }}</label>
                 <input id="ll-large-transfer" v-model.number="limit" type="number" min="0.001" step="any" required>

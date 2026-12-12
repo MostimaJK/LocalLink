@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::{mpsc, oneshot};
@@ -119,11 +119,20 @@ struct State {
     history: Vec<Record>,
 }
 
+fn report_result(results: Option<&mpsc::UnboundedSender<Value>>, record: &impl Serialize) {
+    if let Some(sender) = results {
+        if let Ok(value) = serde_json::to_value(record) {
+            let _ = sender.send(value);
+        }
+    }
+}
+
 pub struct Receiver {
     root: Mutex<PathBuf>,
     info: Mutex<Value>,
     state: Mutex<State>,
     observer: Mutex<Option<mpsc::Sender<Value>>>,
+    results: OnceLock<mpsc::UnboundedSender<Value>>,
     store: Arc<store::Store>,
 }
 
@@ -166,6 +175,7 @@ impl Receiver {
             info: Mutex::new(info),
             state: Mutex::new(State::default()),
             observer: Mutex::new(None),
+            results: OnceLock::new(),
             store: Arc::new(store::Store::open(database)?),
         }))
     }
@@ -277,7 +287,15 @@ impl Receiver {
     }
 
     pub fn save_outgoing(&self, records: &[crate::file_send::Record]) -> Result<(), String> {
-        self.store.save_outgoing(records)
+        self.store.save_outgoing(records)?;
+        for record in records {
+            report_result(self.results.get(), record);
+        }
+        Ok(())
+    }
+
+    pub fn publish_transfer_results(&self, sender: mpsc::UnboundedSender<Value>) {
+        let _ = self.results.set(sender);
     }
 
     pub fn change_directory(&self, directory: &std::path::Path) -> Result<PathBuf, String> {
@@ -301,7 +319,12 @@ impl Receiver {
 
     pub async fn save_browser_record(&self, record: Value) -> Result<(), String> {
         let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.save_browser_record(&record))
+        let results = self.results.get().cloned();
+        tokio::task::spawn_blocking(move || {
+            store.save_browser_record(&record)?;
+            report_result(results.as_ref(), &record);
+            Ok(())
+        })
             .await.map_err(|error| error.to_string())?
     }
 
@@ -772,13 +795,21 @@ impl Receiver {
     }
 
     async fn save(&self, record: Record) -> Result<(), String> {
-        let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.save(&record)).await.map_err(|error| error.to_string())?
+        self.persist(record).await.map_err(|error| error.to_string())?
     }
 
     fn persist_in_background(&self, record: Record) {
+        self.persist(record);
+    }
+
+    fn persist(&self, record: Record) -> tokio::task::JoinHandle<Result<(), String>> {
         let store = self.store.clone();
-        tokio::task::spawn_blocking(move || store.save(&record));
+        let results = self.results.get().cloned();
+        tokio::task::spawn_blocking(move || {
+            store.save(&record)?;
+            report_result(results.as_ref(), &record);
+            Ok(())
+        })
     }
 
     fn sweep(&self) {

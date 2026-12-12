@@ -11,9 +11,9 @@ import LocalSearchDialog from './LocalSearchDialog.vue'
 import ReceiptCard from './ReceiptCard.vue'
 import ShellIcon from './ShellIcon.vue'
 import TransferCenter from './TransferCenter.vue'
-import { readShellBootstrap, type ShellBootstrap, type ShellPreferences } from './bridge'
+import { listenToDesktop, readShellBootstrap, type ShellBootstrap, type ShellPreferences } from './bridge'
 import { label, words } from './labels'
-import { activeTransfer } from './transfer-ui'
+import { activeTransfer, transferStatus } from './transfer-ui'
 
 type Page = 'devices' | 'tasks' | 'received' | 'history' | 'room'
 const page = ref<Page>('devices')
@@ -60,7 +60,10 @@ const navChoices = computed(() => {
 let revision = 0
 let timer: ReturnType<typeof setTimeout>
 let disposed = false
-let detach: (() => void) | undefined
+const detach: Array<() => void> = []
+const toasts = ref<Array<{ id: number; message: string; failed: boolean }>>([])
+const expirations = new Map<number, ReturnType<typeof setTimeout>>()
+let toastId = 0
 
 function replaceView(updated: PreviewSnapshot) {
   revision++
@@ -77,6 +80,28 @@ async function refresh() {
   }
 }
 function report(error: unknown) { problem.value = String(error) }
+function dismissToast(id: number) {
+  clearTimeout(expirations.get(id))
+  expirations.delete(id)
+  toasts.value = toasts.value.filter(toast => toast.id !== id)
+}
+function showTransferNotice(notice: { name: string; status: string } | { success: number; total: number; failed: boolean }) {
+  if (bootstrap.preferences.settings?.notifyDnd || bootstrap.preferences['locallink.transferNotifications'] === false) return
+  const id = ++toastId
+  const message = 'name' in notice
+    ? `${notice.name} — ${transferStatus(notice.status, locale.value)}`
+    : `${say('批次傳輸', '批量传输', 'Batch transfer')} · ${notice.success} / ${notice.total}`
+  if (toasts.value.length >= 4) dismissToast(toasts.value[0].id)
+  toasts.value.push({ id, message, failed: 'failed' in notice ? notice.failed : notice.status === 'failed' })
+  expirations.set(id, setTimeout(() => dismissToast(id), 5000))
+}
+async function retainSubscription(subscription: Promise<() => void>) {
+  try {
+    const release = await subscription
+    if (disposed) release()
+    else detach.push(release)
+  } catch (error) { if (!disposed) report(error) }
+}
 async function poll() {
   await refresh()
   if (!disposed) timer = setTimeout(poll, document.hidden ? 2400 : 800)
@@ -121,20 +146,19 @@ async function start() {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   void start()
-  try {
-    const release = await desktop.onFilesDropped(paths => {
-      if (shareDialogOpen.value || page.value === 'room') sharePanel.value?.addFiles(paths)
-    })
-    if (disposed) release()
-    else detach = release
-  } catch (error) { if (!disposed) report(error) }
+  void retainSubscription(desktop.onFilesDropped(paths => {
+    if (shareDialogOpen.value || page.value === 'room') sharePanel.value?.addFiles(paths)
+  }))
+  void retainSubscription(listenToDesktop('locallink-desktop-error', report))
+  void retainSubscription(listenToDesktop('locallink-transfer-notice', showTransferNotice))
 })
 onUnmounted(() => {
   disposed = true
   clearTimeout(timer)
-  detach?.()
+  detach.forEach(release => release())
+  expirations.forEach(expiration => clearTimeout(expiration))
 })
 </script>
 
@@ -204,6 +228,17 @@ onUnmounted(() => {
         </div>
       </div>
     </template>
+    <template #toasts>
+      <div class="ll-transfer-toasts" role="status">
+        <div v-for="toast in toasts" :key="toast.id" class="ll-transfer-toast">
+          <span class="ll-toast-icon"><ShellIcon :name="toast.failed ? 'CircleAlert' : 'Check'" /></span>
+          <div><strong>LocalLink</strong><div class="ll-toast-message">{{ toast.message }}</div></div>
+          <button type="button" :aria-label="say('關閉通知', '关闭通知', 'Dismiss notification')" @click="dismissToast(toast.id)">
+            <ShellIcon name="X" />
+          </button>
+        </div>
+      </div>
+    </template>
     <template #settings>
       <template v-if="view">
         <DesktopSettings ref="settings" :preferences="bootstrap.preferences" :view="view" :version="bootstrap.version" :locale="locale"
@@ -227,4 +262,11 @@ onUnmounted(() => {
 .workspace-welcome-note { font-size:12px; }
 .workspace-notice { padding:8px 16px; color:var(--text-secondary); background:var(--bg-surface); }
 .workspace-notice button { margin-inline-start:12px; color:var(--accent-primary); }
+.ll-transfer-toasts { position:fixed; bottom:96px; right:24px; z-index:9999; display:grid; gap:12px; pointer-events:none; }
+.ll-transfer-toast { width:min(400px, calc(100vw - 48px)); box-sizing:border-box; pointer-events:auto; display:grid; align-items:center; grid-template-columns:40px minmax(0, 1fr) auto; gap:16px; padding:16px; color:var(--text-primary); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:12px; box-shadow:var(--shadow-xl); }
+.ll-toast-icon { width:40px; height:40px; display:grid; place-items:center; border-radius:50%; color:var(--text-secondary); background:var(--bg-hover); }
+.ll-toast-icon svg { width:20px; }
+.ll-toast-message { color:var(--text-secondary); font-size:13px; overflow-wrap:anywhere; }
+.ll-transfer-toast button { color:var(--text-muted); padding:4px; }
+.ll-transfer-toast button svg { width:16px; }
 </style>

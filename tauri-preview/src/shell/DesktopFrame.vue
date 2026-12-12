@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch, watchPostEffect } from 'vue'
 import iconScript from '../../../desktop/node_modules/lucide/dist/umd/lucide.min.js?url&no-inline'
-import { controlWindow, type ShellBootstrap, type WindowAction } from './bridge'
+import { controlWindow, listenToDesktop, readWindowState, type ShellBootstrap, type WindowAction } from './bridge'
+import { words } from './labels'
 import { installOriginalStyles, originalBody } from './original'
 
 const props = defineProps<{ bootstrap: ShellBootstrap; loading?: boolean; showReceipts?: boolean; sidebarCollapsed?: boolean; sharing?: boolean }>()
@@ -10,6 +11,9 @@ const ready = ref(false)
 const frame = ref<HTMLElement>()
 type Icons = { createIcons(options: { root: HTMLElement }): void }
 let iconLoader: HTMLScriptElement | undefined
+let releaseWindowState: (() => void) | undefined
+let disposed = false
+const maximized = ref(false)
 const scheme = window.matchMedia('(prefers-color-scheme: dark)')
 const styles = installOriginalStyles()
 const root = document.documentElement
@@ -62,6 +66,19 @@ function windowDrag(event: PointerEvent) {
 }
 
 watchPostEffect(() => {
+  const locale = props.bootstrap.preferences['locallink.language'] ?? 'en'
+  const labels = {
+    'btn-minimize': words(locale, '最小化', '最小化', 'Minimize'),
+    'btn-maximize': maximized.value ? words(locale, '還原', '还原', 'Restore') : words(locale, '最大化', '最大化', 'Maximize'),
+    'btn-close': words(locale, '關閉視窗', '关闭窗口', 'Close window'),
+  }
+  for (const [id, label] of Object.entries(labels)) {
+    const button = frame.value?.querySelector<HTMLButtonElement>(`#${id}`)
+    if (!button) continue
+    button.title = label
+    button.setAttribute('aria-label', label)
+    if (id === 'btn-maximize') button.dataset.maximized = String(maximized.value)
+  }
   const skeleton = frame.value?.querySelector<HTMLElement>('#app-skeleton')
   if (skeleton) skeleton.hidden = !props.loading
   const receipts = frame.value?.querySelector<HTMLElement>('#ll-receipts')
@@ -72,7 +89,24 @@ watchPostEffect(() => {
   root.classList.toggle('sk-loading', Boolean(props.loading))
 })
 
+async function trackWindowState() {
+  try {
+    let eventReceived = false
+    const release = await listenToDesktop('locallink-window-state', state => {
+      eventReceived = true
+      maximized.value = state.maximized
+    })
+    if (disposed) { release(); return }
+    releaseWindowState = release
+    const state = await readWindowState()
+    if (!disposed && !eventReceived) maximized.value = state.maximized
+  } catch (error) {
+    if (!disposed) emit('windowError', error)
+  }
+}
+
 onMounted(() => {
+  void trackWindowState()
   scheme.addEventListener('change', applyAppearance)
   const iconWindow = window as Window & { lucide?: Icons }
   const renderIcons = () => {
@@ -88,6 +122,8 @@ onMounted(() => {
   ready.value = true
 })
 onUnmounted(() => {
+  disposed = true
+  releaseWindowState?.()
   scheme.removeEventListener('change', applyAppearance)
   iconLoader?.remove()
   styles.remove()
@@ -103,6 +139,7 @@ onUnmounted(() => {
     <Teleport v-if="$slots.devices" to="#middle-sidebar-container"><slot name="devices" /></Teleport>
     <Teleport v-if="$slots.conversation" to="#chat-container"><slot name="conversation" /></Teleport>
     <Teleport v-if="$slots.receipts" to="#ll-receipts"><slot name="receipts" /></Teleport>
+    <Teleport v-if="$slots.toasts" to="#toast-container"><slot name="toasts" /></Teleport>
     <Teleport v-if="$slots.settings" to="#modal-container"><slot name="settings" /></Teleport>
   </template>
 </template>

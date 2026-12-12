@@ -3,6 +3,8 @@
 mod assets;
 mod browser_share;
 mod discovery;
+mod desktop_lifecycle;
+mod login_start;
 mod everything;
 mod file_send;
 mod identity;
@@ -148,6 +150,18 @@ fn shell_window_control(window: tauri::WebviewWindow, action: WindowAction) -> R
 }
 
 #[tauri::command]
+fn shell_window_state(window: tauri::WebviewWindow) -> Result<Value, String> {
+    Ok(json!({ "maximized": desktop_lifecycle::maximized(&window)? }))
+}
+
+#[tauri::command]
+async fn login_start_preference(app: AppHandle, enabled: Option<bool>) -> Result<bool, String> {
+    let identifier = app.config().identifier.clone();
+    tauri::async_runtime::spawn_blocking(move || login_start::configure(&identifier, enabled))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn shell_bootstrap(app: AppHandle) -> Result<Value, String> {
     let version = app.package_info().version.to_string();
     let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
@@ -159,8 +173,14 @@ async fn shell_bootstrap(app: AppHandle) -> Result<Value, String> {
 #[tauri::command]
 async fn save_shell_preference(app: AppHandle, key: String, value: Value) -> Result<(), String> {
     let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
-    tauri::async_runtime::spawn_blocking(move || receiver.save_shell_preference(&key, value))
-        .await.map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        receiver.save_shell_preference(&key, value.clone())?;
+        app.state::<desktop_lifecycle::DesktopLifecycle>().set_preference(&key, &value);
+        if key == "locallink.language" {
+            desktop_lifecycle::DesktopLifecycle::localize(&app, value.as_str().unwrap_or("en"))?;
+        }
+        Ok(())
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -420,11 +440,8 @@ async fn device_history(app: AppHandle, filters: Value) -> Result<Value, String>
 #[tauri::command]
 async fn open_received_folder(app: AppHandle) -> Result<(), String> {
     let directory = app.state::<Arc<incoming::Receiver>>().directory();
-    std::process::Command::new("explorer.exe")
-        .arg(dunce::simplified(&directory))
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || desktop_lifecycle::open_received(directory))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -755,6 +772,7 @@ fn main() {
         .manage(NativeUpdate::default())
         .manage(jobs::Jobs::default())
         .manage(browser_share::Shares::default())
+        .manage(desktop_lifecycle::DesktopLifecycle::default())
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;
@@ -764,7 +782,8 @@ fn main() {
                 .map_err(std::io::Error::other)?;
             let own = receiver.announcement()["fingerprint"].as_str().ok_or_else(|| std::io::Error::other("Missing receiver identity"))?.to_owned();
             app.manage(peers::Peers::new(own));
-            app.manage(receiver);
+            app.manage(receiver.clone());
+            desktop_lifecycle::DesktopLifecycle::install(app.handle(), &receiver).map_err(std::io::Error::other)?;
             app.manage(Mutex::new(listener));
             let (discovery, service) = discovery::Discovery::new();
             app.manage(discovery);
@@ -772,6 +791,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            desktop_lifecycle::DesktopLifecycle::window_event(window, event);
             if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if let Ok(paths) = remember_paths(window.app_handle(), paths.clone()) {
                     let _ = window.emit("preview-files-dropped", paths);
@@ -779,7 +799,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_window_state, login_start_preference, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

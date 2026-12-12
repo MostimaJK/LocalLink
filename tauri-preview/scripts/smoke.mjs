@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises'
@@ -11,6 +11,8 @@ import { chromium } from 'playwright-core'
 
 const executable = process.argv[2]
 if (!executable) throw new Error('Pass the path to the preview EXE')
+// Enable the preference-changing checks only for a build with an isolated Tauri app ID.
+const verifyLifecycle = process.argv.includes('--verify-lifecycle')
 const profile = await mkdtemp(path.join(tmpdir(), 'locallink-webview-smoke-'))
 const reserver = createServer()
 await new Promise(resolve => reserver.listen(0, '127.0.0.1', resolve))
@@ -53,6 +55,12 @@ try {
   await receiveDirectory.waitFor()
   const destination = await receiveDirectory.inputValue()
   assert.ok(destination, 'the Windows receive directory is visible in Settings')
+  if (verifyLifecycle) {
+    await page.locator('#ll-login-start:enabled').waitFor()
+    const background = page.locator('#ll-run-in-background')
+    assert.equal(await background.isChecked(), false, 'use a fresh, isolated integration profile')
+    assert.equal(await page.locator('#ll-transfer-notifications').isChecked(), true)
+  }
   await page.locator('#btn-close-settings').click()
   const readyMs = Math.round(performance.now() - start)
 
@@ -81,6 +89,12 @@ try {
   await sending
   received = path.join(destination, filename)
   assert.deepEqual(await readFile(received), bytes)
+  if (verifyLifecycle) {
+    const toast = page.locator('#toast-container .ll-transfer-toast', { hasText: filename })
+    await toast.waitFor({ timeout: 4000 })
+    await toast.getByRole('button', { name: 'Dismiss notification' }).click()
+    await toast.waitFor({ state: 'detached' })
+  }
   await page.locator('#btn-nav-storage').click()
   await page.locator('.ll-center[data-mode=received]').getByText(filename, { exact: true }).waitFor()
   await page.locator('#btn-nav-dms').click()
@@ -93,7 +107,50 @@ try {
     await page.locator('.share-stop').click()
     await page.locator('.share-start').waitFor()
   }
-  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length }))
+  if (verifyLifecycle) {
+    await page.locator('.share-hide').click()
+    await page.locator('#btn-maximize').click({ timeout: 5000 })
+    await page.locator('#btn-maximize[data-maximized=true]').waitFor({ timeout: 5000 })
+    await page.locator('#btn-maximize').click()
+    await page.locator('#btn-maximize[data-maximized=false]').waitFor({ timeout: 5000 })
+    // Exercise the same preference command and native caption close as Settings.
+    const call = (name, args) => page.evaluate(([command, payload]) => window.__TAURI_INTERNALS__.invoke(command, payload), [name, args])
+    const windowHandle = () => execFileSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `(Get-Process -Id ${app.pid} -ErrorAction Stop).MainWindowHandle.ToInt64()`,
+    ], { encoding: 'utf8', windowsHide: true }).trim()
+    const captionHandle = windowHandle()
+    assert.match(captionHandle, /^[1-9]\d*$/, 'the app has a visible native window before closing')
+    await call('save_shell_preference', { key: 'locallink.runInBackground', value: true })
+    try {
+      await page.locator('#btn-close').click()
+      const state = execFileSync('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-Command', `
+          Add-Type -Name Native -Namespace Smoke -MemberDefinition '
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            public static extern bool IsWindowVisible(System.IntPtr handle);
+            [System.Runtime.InteropServices.DllImport("user32.dll")]
+            public static extern bool IsWindow(System.IntPtr handle);'
+          $handle = [IntPtr]${captionHandle}
+          for ($i = 0; $i -lt 40 -and [Smoke.Native]::IsWindowVisible($handle); $i++) {
+            Start-Sleep -Milliseconds 125
+          }
+          if (-not [Smoke.Native]::IsWindow($handle)) { 'closed' }
+          elseif ([Smoke.Native]::IsWindowVisible($handle)) { 'visible' }
+          else { 'hidden' }
+        `,
+      ], { encoding: 'utf8', windowsHide: true }).trim()
+      assert.equal(state, 'hidden', 'closing to the tray hides and retains the native window')
+      assert.equal(app.exitCode, null, 'closing to the tray kept the app running')
+    } finally {
+      await call('save_shell_preference', { key: 'locallink.runInBackground', value: false })
+    }
+    // Hidden WebView windows can still invoke the same native close command.
+    await call('shell_window_control', { action: 'close' }).catch(() => {})
+    for (let attempt = 0; attempt < 40 && app.exitCode === null; attempt++) await delay(125)
+    assert.equal(app.exitCode, 0, 'closing with background mode disabled exited cleanly')
+  }
+  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length, verifiedLifecycle: verifyLifecycle }))
 } finally {
   transport?.stop()
   if (received) await unlink(received).catch(() => {})

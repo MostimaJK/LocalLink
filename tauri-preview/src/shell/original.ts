@@ -18,6 +18,15 @@ export const originalBody = (() => {
   // Vue owns the new page logic. Keep the original layout, overlays and loading skeleton.
   parsed.body.querySelectorAll('script').forEach(script => script.remove())
   parsed.body.querySelector('#ll-sharing-bar')?.replaceChildren()
+  const glyphs = {
+    'btn-minimize': '<path d="M2 6.5h8"/>',
+    'btn-maximize': '<path class="ll-maximize-glyph" d="M2.5 2.5h7v7h-7z"/><g class="ll-restore-glyph"><path d="M4.5 3.5v-2h6v6h-2"/><path d="M1.5 4.5h6v6h-6z"/></g>',
+    'btn-close': '<path d="m2 2 8 8m0-8-8 8"/>',
+  }
+  for (const [id, glyph] of Object.entries(glyphs)) {
+    const button = parsed.getElementById(id)
+    if (button) button.innerHTML = `<svg viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1">${glyph}</svg>`
+  }
   return parsed.body.innerHTML
 })()
 

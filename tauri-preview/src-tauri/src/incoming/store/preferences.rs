@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 const SHELL_KEYS: &[&str] = &[
     "settings", "networkSettings", "uiState", "locallink.language", "locallink.largeTransferGB",
+    "locallink.runInBackground", "locallink.openAfterReceive", "locallink.transferNotifications",
 ];
 const MAX_PREFERENCE_BYTES: usize = 256 * 1024;
 
@@ -66,6 +67,7 @@ impl Store {
 fn allowed(key: &str, value: &Value) -> bool {
     match key {
         "settings" | "networkSettings" | "uiState" => value.is_object(),
+        "locallink.runInBackground" | "locallink.openAfterReceive" | "locallink.transferNotifications" => value.is_boolean(),
         "locallink.language" => matches!(value.as_str(), Some("en" | "zh-Hans" | "zh-Hant")),
         "locallink.largeTransferGB" => value.as_f64().is_some_and(|number| number.is_finite() && number > 0.0),
         _ => false,
