@@ -74,9 +74,22 @@ try {
   sending.catch(() => {})
   await page.getByRole('button', { name: 'Accept', exact: true }).click()
   await sending
-  const destination = (await page.locator('footer').textContent()).replace(/^Received files/, '').trim()
+  const destination = await page.locator('footer').evaluate(footer =>
+    Array.from(footer.childNodes).filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('').trim()
+  )
   received = path.join(destination, filename)
   assert.deepEqual(await readFile(received), bytes)
+  await page.getByRole('button', { name: 'Browser share', exact: true }).click()
+  const networkSelect = page.getByRole('combobox', { name: 'Network address' })
+  if (await networkSelect.locator('option').count() > 1) {
+    await networkSelect.selectOption({ index: 1 })
+    const httpPermission = page.getByRole('checkbox', { name: /Allow unencrypted HTTP/ })
+    if (await httpPermission.isVisible()) await httpPermission.check()
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await page.getByRole('img', { name: 'Scan to open the LocalLink browser share' }).waitFor()
+    await page.getByRole('button', { name: 'End share' }).click()
+    await page.getByRole('button', { name: 'Start', exact: true }).waitFor()
+  }
   console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length }))
 } finally {
   transport?.stop()

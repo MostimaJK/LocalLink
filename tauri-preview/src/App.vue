@@ -18,6 +18,7 @@ const historyFrom = ref('')
 const historyTo = ref('')
 const historyOpen = ref(false)
 const searchOpen = ref(false)
+const updateOpen = ref(false)
 const searchTerm = ref('')
 const searchResult = ref<{ results: SearchResult[]; engine: string; partial: boolean }>()
 const historyReview = ref<{ filters: { peerId: string; from?: number; to?: number }; counts: HistoryCounts }>()
@@ -257,6 +258,17 @@ onUnmounted(() => {
           <p>{{ historyReview.counts.outgoing }} sent, {{ historyReview.counts.incoming }} received.</p>
           <button :disabled="busy || !historyReview.counts.total" @click="act(deleteHistory)">Delete these records</button>
         </template>
+      </section>
+      <button v-if="desktop.canUpdate" @click="updateOpen = !updateOpen">{{ updateOpen ? 'Hide update options' : 'Preview updates' }}</button>
+      <section v-if="updateOpen && view" class="offer">
+        <h3>Preview updates</h3>
+        <button :disabled="busy || view.update.downloading" @click="act(desktop.checkUpdate)">Check for preview update</button>
+        <p v-if="view.update.version">Version {{ view.update.version }} · {{ bytes(view.update.size ?? 0) }}</p>
+        <p v-else-if="view.update.checked">No newer Tauri preview is available.</p>
+        <button v-if="view.update.version && !view.update.downloading && !view.update.ready" :disabled="busy" @click="act(desktop.downloadUpdate)">Download and verify</button>
+        <progress v-if="view.update.downloading" aria-label="Update download" :value="view.update.downloaded ?? 0" :max="view.update.size ?? 1"></progress>
+        <button v-if="view.update.ready" :disabled="busy" @click="act(desktop.applyUpdate)">Apply update and restart</button>
+        <p v-if="view.update.error" class="warning">{{ view.update.error }}</p>
       </section>
       <h2>Transfers</h2>
       <p v-if="view && !view.transfers.length" class="dim">No transfers yet</p>

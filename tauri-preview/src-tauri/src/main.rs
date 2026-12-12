@@ -6,7 +6,7 @@ mod selection;
 mod worker;
 
 use serde_json::{json, Value};
-use std::{collections::HashSet, path::PathBuf, sync::Mutex};
+use std::{collections::HashSet, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use worker::Worker;
@@ -19,7 +19,18 @@ struct NativeSearch(Mutex<Option<(PathBuf, HashSet<PathBuf>)>>);
 
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
-    call(app, "snapshot", Value::Null).await
+    let snapshot = call(app.clone(), "snapshot", Value::Null).await?;
+    static ACKNOWLEDGED: AtomicBool = AtomicBool::new(false);
+    if !ACKNOWLEDGED.load(Ordering::Acquire) {
+        if let Some(id) = std::env::args().find_map(|argument| argument.strip_prefix("--locallink-update-id=").map(str::to_owned)) {
+            let target = std::env::current_exe().map_err(|error| error.to_string())?;
+            call(app.clone(), "update_ready", json!({
+                "id": id, "target": target, "current": app.package_info().version.to_string()
+            })).await?;
+        }
+        ACKNOWLEDGED.store(true, Ordering::Release);
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -184,6 +195,25 @@ fn search_root(configuration: &Value) -> Result<PathBuf, String> {
         .ok_or_else(|| "Choose a search folder first".to_owned())
 }
 
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Value, String> {
+    let current = app.package_info().version.to_string();
+    call(app, "check_update", json!({ "current": current })).await
+}
+
+#[tauri::command]
+async fn download_update(app: AppHandle) -> Result<Value, String> {
+    call(app, "download_update", Value::Null).await
+}
+
+#[tauri::command]
+async fn apply_update(app: AppHandle) -> Result<Value, String> {
+    let target = std::env::current_exe().map_err(|error| error.to_string())?;
+    let result = call(app.clone(), "apply_update", json!({ "target": target, "pid": std::process::id() })).await?;
+    app.exit(0);
+    Ok(result)
+}
+
 fn remember_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
     let paths: Vec<_> = paths.into_iter().filter(|path| path.is_file() || path.is_dir()).collect();
     let selected = app.state::<SelectedFiles>();
@@ -300,7 +330,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result
+            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

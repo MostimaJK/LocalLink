@@ -6,6 +6,7 @@ const { hostname, networkInterfaces } = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { DatabaseSync } = require('node:sqlite');
+const { checkUpdate, downloadUpdate } = require('./portable-update.cjs');
 
 const fs = require('node:fs');
 const { captureProfile, openImported, transferRecords, importedName, identifyProfile } = require('./profile.cjs');
@@ -72,12 +73,16 @@ const offers = new Map();
 const transfers = new Map();
 const jobs = new Map();
 let importing = false;
+let updateCandidate;
+let stagedUpdate;
+let updateDownload;
+let applying = false;
 const configured = {
   dataDir: imported && fs.existsSync(path.join(imported.profile, 'locallink-tls.json')) ? imported.profile : dataDir,
   receiveDir,
   alias: () => importedAlias || hostname(),
   accept: (offer, response) => new Promise(resolve => {
-    if (importing) return resolve(false);
+    if (importing || applying) return resolve(false);
     const trusted = offer.authenticatedPeerId && getTrust(offer.authenticatedPeerId);
     const limit = settings.get('locallink.largeTransferGB') ?? settings.get('locallink.largeTransferGiB') ?? 10;
     const threshold = Number.isFinite(limit) && limit > 0 ? limit : 10;
@@ -87,7 +92,7 @@ const configured = {
     requestDecision({ kind: 'receive', ...offer }, response).then(resolve);
   }),
   pair: async peer => {
-    if (importing || !await requestDecision({ kind: 'pair', peerId: peer.id, alias: peer.alias, fingerprint: peer.fingerprint, files: [] })) {
+    if (importing || applying || !await requestDecision({ kind: 'pair', peerId: peer.id, alias: peer.alias, fingerprint: peer.fingerprint, files: [] })) {
       return false;
     }
     if (!getTrust(peer.id).paired) saveTrust(peer.id, { paired: true, alias: peer.alias, autoReceive: false });
@@ -172,6 +177,15 @@ function snapshot() {
     alias: configured.alias(), port: transport.port, receiveDir,
     warning: transport.discoveryError || networkNotice,
     searchFolder, searchIndex: useIndex,
+    update: {
+      checked: updateCandidate !== undefined,
+      version: updateCandidate?.version,
+      size: updateCandidate?.size,
+      downloaded: updateDownload?.bytes,
+      downloading: updateDownload?.active === true,
+      ready: Boolean(stagedUpdate),
+      error: updateDownload?.error,
+    },
     shareTls: usesTLS(),
     shareAddresses: shareAddresses(),
     share: browserShare && !browserShare.closed ? browserShare.snapshot() : null,
@@ -185,7 +199,7 @@ function snapshot() {
 }
 
 function startJob(operation) {
-  if (importing) throw new Error('Wait for the profile import to complete');
+  if (importing || applying) throw new Error('Wait for the current operation to complete');
   const id = randomUUID();
   if (jobs.size >= 20) {
     const finished = [...jobs.values()].find(job => job.state !== 'sending');
@@ -254,7 +268,7 @@ function importIsBusy() {
 }
 
 function beginImport() {
-  if (importing || importIsBusy()) throw new Error('Finish active transfers before importing');
+  if (importing || applying || importIsBusy()) throw new Error('Finish active transfers before importing');
   if (fs.existsSync(path.join(dataDir, importedName))) throw new Error('An Electron profile has already been imported');
   importing = true;
 }
@@ -263,6 +277,56 @@ async function dispatch(method, args) {
   await started;
   switch (method) {
     case 'snapshot': return snapshot();
+    case 'check_update': {
+      if (applying || updateDownload?.active) throw new Error('An update is already in progress');
+      const candidate = await checkUpdate(args.current);
+      if (candidate?.version !== stagedUpdate?.version && stagedUpdate) {
+        await fs.promises.unlink(stagedUpdate.file).catch(() => {});
+        stagedUpdate = undefined;
+      }
+      updateCandidate = candidate;
+      updateDownload = undefined;
+      return snapshot();
+    }
+    case 'download_update': {
+      if (!updateCandidate || updateDownload?.active || applying || stagedUpdate) throw new Error('No new update is ready to download');
+      const pending = { bytes: 0, active: true };
+      updateDownload = pending;
+      downloadUpdate(updateCandidate, dataDir, bytes => { pending.bytes = bytes; }).then(
+        update => { stagedUpdate = update; pending.active = false; },
+        error => { pending.error = error.message; pending.active = false; },
+      );
+      return null;
+    }
+    case 'apply_update': {
+      if (!stagedUpdate) throw new Error('Download and verify a Tauri update first');
+      if (process.platform !== 'win32' || applying || importing || importIsBusy()) {
+        throw new Error('Finish active transfers and browser sharing before updating');
+      }
+      applying = true;
+      try {
+        const updater = require(path.join(desktopAssets, 'lib/update-restart.js'));
+        const job = await updater.prepare({
+          ...stagedUpdate, target: args.target, userData: dataDir, portable: true, pid: args.pid,
+        });
+        await updater.start(job);
+        await fs.promises.unlink(stagedUpdate.file).catch(() => {});
+        return { id: job.id };
+      } catch (error) {
+        applying = false;
+        throw error;
+      }
+    }
+    case 'update_ready': {
+      if (typeof args.id !== 'string' || !/^[a-f0-9-]{36}$/.test(args.id)) return null;
+      const job = path.join(dataDir, 'locallink-updates', args.id);
+      const config = JSON.parse(await fs.promises.readFile(path.join(job, 'config.json'), 'utf8'));
+      if (config.id === args.id && config.version === args.current && config.portable === true &&
+          path.resolve(config.target).toLowerCase() === path.resolve(args.target).toLowerCase()) {
+        await fs.promises.writeFile(path.join(job, 'app-ready'), '1');
+      }
+      return null;
+    }
     case 'device_history': return deviceHistory(args);
     case 'begin_profile_import': beginImport(); return null;
     case 'verify_profile_certificate': {
@@ -322,7 +386,7 @@ async function dispatch(method, args) {
       return (await finder.validate(searchFolder, args.path, true)).path;
     }
     case 'start_share': {
-      if (importing) throw new Error('Wait for the profile import to complete');
+      if (importing || applying) throw new Error('Wait for the current operation to complete');
       if (browserShare && !browserShare.closed) return snapshot();
       if (!shareAddresses().includes(args.address)) throw new Error('Select an available network address');
       browserShare = await startShare({

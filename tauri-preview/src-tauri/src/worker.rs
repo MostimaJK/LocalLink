@@ -43,6 +43,7 @@ impl Worker {
         let timeout = match method {
             "import_profile" => 300,
             "search" => 25,
+            "apply_update" => 75,
             _ => 15,
         };
         let result = match process.responses.recv_timeout(Duration::from_secs(timeout)) {

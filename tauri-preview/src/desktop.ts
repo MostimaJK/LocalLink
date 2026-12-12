@@ -18,6 +18,7 @@ export interface PreviewSnapshot {
   warning: string
   searchFolder: string
   searchIndex: boolean
+  update: { checked: boolean; version?: string; size?: number; downloaded?: number; ready: boolean; downloading: boolean; error?: string }
   shareTls: boolean
   shareAddresses: string[]
   share: BrowserShare | null
@@ -41,6 +42,10 @@ export interface PreviewDesktop {
   setSearchIndex(enabled: boolean): Promise<void>
   searchLocal(query: string): Promise<{ results: SearchResult[]; engine: string; partial: boolean }>
   selectSearchResult(path: string): Promise<string[]>
+  canUpdate: boolean
+  checkUpdate(): Promise<PreviewSnapshot>
+  downloadUpdate(): Promise<void>
+  applyUpdate(): Promise<void>
   snapshot(): Promise<PreviewSnapshot>
   rediscover(): Promise<PreviewSnapshot>
   discover(address: string): Promise<PreviewSnapshot>
@@ -76,6 +81,10 @@ export const desktop: PreviewDesktop = {
   setSearchIndex: enabled => invoke('set_search_index', { enabled }),
   searchLocal: query => invoke('search_local', { query }),
   selectSearchResult: path => invoke('select_search_result', { path }),
+  canUpdate: !electron?.previewCall,
+  checkUpdate: () => invoke('check_update'),
+  downloadUpdate: () => invoke('download_update'),
+  applyUpdate: () => invoke('apply_update'),
   snapshot: () => invoke('snapshot'),
   rediscover: () => invoke('rediscover'),
   discover: address => invoke('discover', { address }),
