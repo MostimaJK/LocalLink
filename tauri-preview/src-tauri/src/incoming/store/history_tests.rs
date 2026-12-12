@@ -37,6 +37,8 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
          CREATE TABLE locallink_transfers(
              id TEXT PRIMARY KEY, peerId TEXT, startedAt INTEGER, name TEXT, status TEXT, direction TEXT, payload TEXT);
          INSERT INTO users VALUES ('原版昵称');
+         INSERT INTO settings VALUES ('settings', '{\"theme\":\"light\",\"newUI\":true}');
+         INSERT INTO settings VALUES ('locallink.language', '\"zh-Hans\"');
          INSERT INTO settings VALUES ('locallink.trust.localsend:fixture', '{\"paired\":true,\"autoReceive\":true}');
          INSERT INTO locallink_transfers VALUES
              ('empty-receipt', 'localsend:fixture', 10, '接收.txt', 'received', 'incoming',
@@ -49,6 +51,10 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
     let database = target.join("preview.sqlite");
     let store = Store::open(&database).unwrap();
     assert_eq!(store.alias().unwrap().as_deref(), Some("原版昵称"));
+    assert_eq!(store.shell_preferences().unwrap()["settings"]["newUI"], true);
+    assert_eq!(store.shell_preferences().unwrap()["locallink.language"], "zh-Hans");
+    assert!(store.save_shell_preference("locallink.trust.localsend:fixture", json!({})).is_err());
+    store.save_shell_preference("settings", json!({ "theme": "dark", "newUI": false })).unwrap();
     assert_eq!(store.trust_for(PEER).unwrap()["autoReceive"], true);
     assert!(store.history().unwrap().iter().any(|row| {
         row["id"] == "interrupted" && row["legacy"] == true && row["status"] == "failed"
@@ -67,6 +73,9 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
     drop(store);
 
     let reopened = Store::open(&database).unwrap();
+    assert_eq!(reopened.shell_preferences().unwrap()["settings"]["theme"], "dark");
+    let original_settings: String = original.query_row("SELECT value FROM settings WHERE key = 'settings'", [], |row| row.get(0)).unwrap();
+    assert!(original_settings.contains("\"light\""));
     assert_eq!(reopened.device_history(json!({ "peerId": PEER })).unwrap()["total"], 1);
     assert_eq!(reopened.device_history(json!({ "peerId": "localsend:other" })).unwrap()["total"], 1);
     assert_eq!(original.query_row("SELECT count(*) FROM locallink_transfers", [], |row| row.get::<_, i64>(0)).unwrap(), 3);

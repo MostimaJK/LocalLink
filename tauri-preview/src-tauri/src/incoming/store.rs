@@ -1,4 +1,5 @@
 mod history;
+mod preferences;
 #[cfg(test)]
 mod history_tests;
 
@@ -29,7 +30,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS receipts (peer_id TEXT NOT NULL, receipt_id TEXT NOT NULL, record TEXT NOT NULL,
                  PRIMARY KEY(peer_id, receipt_id));
              CREATE TABLE IF NOT EXISTS peer_trust (peer_id TEXT PRIMARY KEY, value TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS profile_import (id INTEGER PRIMARY KEY CHECK(id=1));",
+             CREATE TABLE IF NOT EXISTS profile_import (id INTEGER PRIMARY KEY CHECK(id=1));
+             CREATE TABLE IF NOT EXISTS tauri_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
         ).map_err(error)?;
         let imported_path = database.with_file_name(crate::profile::PROFILE).join("orbit.db");
         let imported = if imported_path.is_file() {

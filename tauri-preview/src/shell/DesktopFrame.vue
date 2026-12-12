@@ -1,0 +1,104 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref, watch, watchPostEffect } from 'vue'
+import iconScript from '../../../desktop/node_modules/lucide/dist/umd/lucide.min.js?url&no-inline'
+import { controlWindow, type ShellBootstrap, type WindowAction } from './bridge'
+import { installOriginalStyles, originalBody } from './original'
+
+const props = defineProps<{ bootstrap: ShellBootstrap; loading?: boolean; showReceipts?: boolean }>()
+const emit = defineEmits<{ windowError: [error: unknown] }>()
+const ready = ref(false)
+const frame = ref<HTMLElement>()
+type Icons = { createIcons(options: { root: HTMLElement }): void }
+let iconLoader: HTMLScriptElement | undefined
+const scheme = window.matchMedia('(prefers-color-scheme: dark)')
+const styles = installOriginalStyles()
+const root = document.documentElement
+
+function applyAppearance() {
+  const { platform, preferences } = props.bootstrap
+  const theme = preferences.settings?.theme
+  root.dataset.platform = platform
+  root.lang = preferences['locallink.language'] ?? 'en'
+  const month = new Date().getMonth()
+  const seasonal = month < 2 || month === 11 ? 'winter' : month < 5 ? 'spring' : month < 8 ? 'summer' : 'fall'
+  if (theme === 'system') root.dataset.theme = scheme.matches ? 'dark' : 'light'
+  else if (theme === 'seasonal') root.dataset.theme = `seasonal-${seasonal}`
+  else root.dataset.theme = typeof theme === 'string' ? theme : 'dark'
+  styles.showRedesign(preferences.settings?.newUI === true)
+}
+
+watch(() => props.bootstrap, applyAppearance, { immediate: true, deep: true })
+
+async function act(action: WindowAction) {
+  try {
+    await controlWindow(action)
+  } catch (error) {
+    emit('windowError', error)
+  }
+}
+
+function windowClick(event: MouseEvent) {
+  if (!(event.target instanceof Element)) return
+  switch (event.target.closest('button')?.id) {
+    case 'btn-minimize': void act('minimize'); break
+    case 'btn-maximize': void act('toggleMaximize'); break
+    case 'btn-close': void act('close'); break
+  }
+}
+
+function windowDrag(event: PointerEvent) {
+  if (event.button === 0 && event.target instanceof Element && event.target.closest('.titlebar-drag-area')) {
+    void act('startDragging')
+  }
+}
+
+watchPostEffect(() => {
+  const skeleton = frame.value?.querySelector<HTMLElement>('#app-skeleton')
+  if (skeleton) skeleton.hidden = !props.loading
+  const receipts = frame.value?.querySelector<HTMLElement>('#ll-receipts')
+  if (receipts) receipts.hidden = !props.showReceipts
+  root.classList.toggle('sk-loading', Boolean(props.loading))
+})
+
+onMounted(() => {
+  scheme.addEventListener('change', applyAppearance)
+  const iconWindow = window as Window & { lucide?: Icons }
+  const renderIcons = () => {
+    if (frame.value) iconWindow.lucide?.createIcons({ root: frame.value })
+  }
+  if (iconWindow.lucide) renderIcons()
+  else {
+    iconLoader = document.createElement('script')
+    iconLoader.src = iconScript
+    iconLoader.addEventListener('load', renderIcons, { once: true })
+    document.head.append(iconLoader)
+  }
+  ready.value = true
+})
+onUnmounted(() => {
+  scheme.removeEventListener('change', applyAppearance)
+  iconLoader?.remove()
+  styles.remove()
+  root.classList.remove('sk-loading')
+})
+</script>
+
+<template>
+  <div ref="frame" class="locallink-original-frame" @click="windowClick" @pointerdown="windowDrag" v-html="originalBody"></div>
+  <template v-if="ready">
+    <Teleport v-if="$slots.navigation" to="#left-sidebar-container"><slot name="navigation" /></Teleport>
+    <Teleport v-if="$slots.devices" to="#middle-sidebar-container"><slot name="devices" /></Teleport>
+    <Teleport v-if="$slots.conversation" to="#chat-container"><slot name="conversation" /></Teleport>
+    <Teleport v-if="$slots.receipts" to="#ll-receipts"><slot name="receipts" /></Teleport>
+    <Teleport v-if="$slots.settings" to="#modal-container"><slot name="settings" /></Teleport>
+  </template>
+</template>
+
+<style scoped>
+.locallink-original-frame {
+  display: contents;
+}
+.locallink-original-frame :deep(#app-skeleton[hidden]) {
+  display: none;
+}
+</style>

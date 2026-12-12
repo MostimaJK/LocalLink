@@ -114,6 +114,48 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
     Ok(snapshot)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum WindowAction {
+    Minimize,
+    ToggleMaximize,
+    Close,
+    StartDragging,
+}
+
+#[tauri::command]
+fn shell_window_control(window: tauri::WebviewWindow, action: WindowAction) -> Result<(), String> {
+    let result = match action {
+        WindowAction::Minimize => window.minimize(),
+        WindowAction::ToggleMaximize => {
+            if window.is_maximized().map_err(|error| error.to_string())? {
+                window.unmaximize()
+            } else {
+                window.maximize()
+            }
+        }
+        WindowAction::Close => window.close(),
+        WindowAction::StartDragging => window.start_dragging(),
+    };
+    result.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn shell_bootstrap(app: AppHandle) -> Result<Value, String> {
+    let version = app.package_info().version.to_string();
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    let preferences = tauri::async_runtime::spawn_blocking(move || receiver.shell_preferences())
+        .await.map_err(|error| error.to_string())??;
+    Ok(json!({ "version": version, "platform": "win32", "preferences": preferences }))
+}
+
+#[tauri::command]
+async fn save_shell_preference(app: AppHandle, key: String, value: Value) -> Result<(), String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.save_shell_preference(&key, value))
+        .await.map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 async fn rediscover(app: AppHandle) -> Result<Value, String> {
     app.state::<discovery::Discovery>().refresh()?;
@@ -611,7 +653,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

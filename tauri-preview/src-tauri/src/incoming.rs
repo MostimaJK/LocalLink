@@ -207,6 +207,14 @@ impl Receiver {
         Ok(Listener { handle, stop: Some(stop), cancel })
     }
 
+    pub fn shell_preferences(&self) -> Result<Value, String> {
+        self.store.shell_preferences()
+    }
+
+    pub fn save_shell_preference(&self, key: &str, value: Value) -> Result<(), String> {
+        self.store.save_shell_preference(key, value)
+    }
+
     pub fn profile_loaded(&self) -> bool {
         self.store.source_loaded()
     }
