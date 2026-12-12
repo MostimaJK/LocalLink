@@ -200,8 +200,23 @@ function sendOnEnter(event: KeyboardEvent) {
   }
 }
 
-function copyText(text: string) {
-  return navigator.clipboard.writeText(text)
+function pasteFiles(event: ClipboardEvent) {
+  if (!event.isTrusted || !props.enabled || !canSend.value || sending.value || !event.clipboardData) return
+  const file = event.clipboardData.files[0]
+  if (!file && event.clipboardData.types.includes('text/plain')) return
+  if (file) event.preventDefault()
+  const id = peerId.value
+  void operate(id, async () => {
+    const paths = await desktop.clipboardFileSelection()
+    if (paths.length) {
+      await desktop.sendFiles(id, paths)
+    } else if (file) {
+      if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) || file.size > 32 * 1024 * 1024) {
+        throw new Error(say('請選擇 32 MiB 以內的圖片', '请选择 32 MiB 以内的图片', 'Choose an image up to 32 MiB'))
+      }
+      await desktop.sendPastedImage(id, file)
+    }
+  })
 }
 
 function chooseFiles(folder = false) {
@@ -246,7 +261,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="ll-conversation">
+  <section class="ll-conversation" @paste="pasteFiles">
     <header class="chat-header ll-chat-header">
       <span class="ll-device-icon"><ShellIcon name="MonitorSmartphone" /></span>
       <div class="ll-peer-heading">
@@ -281,13 +296,13 @@ onUnmounted(() => {
           <TransferBubble v-for="record in entry.rows" :key="record.id" :record="record" :locale="locale" :peer-name="peerName"
             :can-send="canSend" :pending="operations.has(record.id)"
             @open="reveal => operate(record.id, () => desktop.openTransferFile(record.id, reveal))"
-            @copy="text => operate(record.id, () => copyText(text))"
+            @copy="text => operate(record.id, () => desktop.copyText(text))"
             @retry="operate(record.id, () => desktop.retry(record.id))" @cancel="operate(record.id, () => desktop.cancel(record.id))" />
         </details>
         <TransferBubble v-else :record="entry.rows[0]" :locale="locale" :peer-name="peerName" :can-send="canSend"
           :pending="operations.has(entry.id)"
           @open="reveal => operate(entry.id, () => desktop.openTransferFile(entry.id, reveal))"
-          @copy="text => operate(entry.id, () => copyText(text))"
+          @copy="text => operate(entry.id, () => desktop.copyText(text))"
           @retry="operate(entry.id, () => desktop.retry(entry.id))" @cancel="operate(entry.id, () => desktop.cancel(entry.id))" />
       </template>
       <ReceiptCard v-for="offer in visibleOffers" :key="offer.id" :offer="offer" :locale="locale"

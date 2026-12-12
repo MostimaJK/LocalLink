@@ -1,12 +1,13 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{io::{self, Read}, os::windows::ffi::OsStrExt, path::Path, ptr::null};
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, Interface, PCWSTR},
     Win32::{
+        Foundation::GENERIC_READ,
         Graphics::Imaging::{
             CLSID_WICImagingFactory, GUID_ContainerFormatGif, GUID_ContainerFormatJpeg,
             GUID_ContainerFormatPng, GUID_ContainerFormatWebp, GUID_WICPixelFormat32bppRGBA,
-            IWICBitmapFrameDecode, IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
+            IWICBitmapDecoder, IWICBitmapFrameDecode, IWICBitmapSource, IWICImagingFactory, IWICPalette, WICBitmapDitherTypeNone, WICBitmapInterpolationModeFant,
             WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
         },
         System::Com::{
@@ -49,45 +50,79 @@ pub fn preview(path: &Path) -> Result<String, String> {
     }
     let _com = ComApartment::enter()?;
     let (width, height, rgba) = decode(&image)?;
+    let thumbnail = encode_png(width, height, &rgba)?;
+    Ok(format!("data:image/png;base64,{}", STANDARD.encode(thumbnail)))
+}
+
+pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     let mut thumbnail = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut thumbnail, width, height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(display)?;
-        writer.write_image_data(&rgba).map_err(display)?;
+        writer.write_image_data(rgba).map_err(display)?;
     }
-    Ok(format!("data:image/png;base64,{}", STANDARD.encode(thumbnail)))
+    Ok(thumbnail)
+}
+
+pub fn original_pixels(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    let extension = path.extension().and_then(|part| part.to_str()).unwrap_or_default();
+    if !["jpg", "jpeg", "png", "webp", "gif"].iter().any(|kind| extension.eq_ignore_ascii_case(kind)) {
+        return Err("Could not read the original image".to_owned());
+    }
+    let _com = ComApartment::enter()?;
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let factory = imaging_factory()?;
+    let decoder = unsafe {
+        factory.CreateDecoderFromFilename(PCWSTR(path.as_ptr()), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)
+    }.map_err(display)?;
+    let frame = first_image_frame(&decoder)?;
+    image_pixels(&factory, &frame, None, 50_000_000)
 }
 
 fn decode(image: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
-    let factory: IWICImagingFactory = unsafe {
-        CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
-    }.map_err(display)?;
+    let factory = imaging_factory()?;
     let stream = unsafe { SHCreateMemStream(Some(image)) }.ok_or("Could not load image data")?;
     let decoder = unsafe { factory.CreateDecoderFromStream(&stream, null(), WICDecodeMetadataCacheOnDemand) }
         .map_err(display)?;
+    let frame = first_image_frame(&decoder)?;
+    image_pixels(&factory, &frame, Some((480.0, 320.0)), MAX_IMAGE_PIXELS)
+}
+
+fn imaging_factory() -> Result<IWICImagingFactory, String> {
+    unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.map_err(display)
+}
+
+fn first_image_frame(decoder: &IWICBitmapDecoder) -> Result<IWICBitmapFrameDecode, String> {
     let format = unsafe { decoder.GetContainerFormat() }.map_err(display)?;
     if ![GUID_ContainerFormatPng, GUID_ContainerFormatJpeg, GUID_ContainerFormatGif, GUID_ContainerFormatWebp].contains(&format) {
         return Err("Preview unavailable for this image type".to_owned());
     }
-    let frame = unsafe { decoder.GetFrame(0) }.map_err(display)?;
+    unsafe { decoder.GetFrame(0) }.map_err(display)
+}
+
+fn image_pixels(factory: &IWICImagingFactory, frame: &IWICBitmapFrameDecode, limit: Option<(f64, f64)>, max_pixels: u64) -> Result<(u32, u32, Vec<u8>), String> {
     let (mut width, mut height) = (0, 0);
     unsafe { frame.GetSize(&mut width, &mut height) }.map_err(display)?;
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > max_pixels {
         return Err("Preview unavailable for this image size".to_owned());
     }
-    let orientation = orientation(&frame);
-    let swapped = (5..=8).contains(&orientation);
-    let (max_width, max_height) = if swapped { (320.0, 480.0) } else { (480.0, 320.0) };
-    let scale = (max_width / f64::from(width)).min(max_height / f64::from(height)).min(1.0);
-    let width = (f64::from(width) * scale).round().max(1.0) as u32;
-    let height = (f64::from(height) * scale).round().max(1.0) as u32;
-    let scaler = unsafe { factory.CreateBitmapScaler() }.map_err(display)?;
-    unsafe { scaler.Initialize(&frame, width, height, WICBitmapInterpolationModeFant) }.map_err(display)?;
+    let orientation = orientation(frame);
+    let source: IWICBitmapSource = if let Some((max_width, max_height)) = limit {
+        let (max_width, max_height) = if (5..=8).contains(&orientation) { (max_height, max_width) } else { (max_width, max_height) };
+        let scale = (max_width / f64::from(width)).min(max_height / f64::from(height)).min(1.0);
+        width = (f64::from(width) * scale).round().max(1.0) as u32;
+        height = (f64::from(height) * scale).round().max(1.0) as u32;
+        let scaler = unsafe { factory.CreateBitmapScaler() }.map_err(display)?;
+        unsafe { scaler.Initialize(frame, width, height, WICBitmapInterpolationModeFant) }.map_err(display)?;
+        scaler.cast()
+    } else {
+        frame.cast()
+    }.map_err(display)?;
     let converter = unsafe { factory.CreateFormatConverter() }.map_err(display)?;
     unsafe {
-        converter.Initialize(&scaler, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
+        converter.Initialize(&source, &GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
             None::<&IWICPalette>, 0.0, WICBitmapPaletteTypeCustom)
     }.map_err(display)?;
     let mut pixels = vec![0; (width * height * 4) as usize];
@@ -190,6 +225,9 @@ mod tests {
         let payload = STANDARD.decode(url.strip_prefix("data:image/png;base64,").unwrap()).unwrap();
         let reader = png::Decoder::new(Cursor::new(payload)).read_info().unwrap();
         assert_eq!((reader.info().width, reader.info().height), (480, 240));
+        let (width, height, rgba) = original_pixels(&path).unwrap();
+        assert_eq!((width, height), (640, 320));
+        assert!(rgba.iter().all(|channel| *channel == 255));
         let original = crate::file_send::open(&path).unwrap();
         let identity = crate::file_send::disk_identity(&original, original.metadata().unwrap().len()).unwrap();
         drop(original);

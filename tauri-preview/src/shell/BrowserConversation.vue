@@ -75,7 +75,7 @@ async function retry(id: string) {
 }
 
 async function copy(text: string) {
-  try { await navigator.clipboard.writeText(text) }
+  try { await desktop.copyText(text) }
   catch (problem) { error.value = String(problem) }
 }
 </script>

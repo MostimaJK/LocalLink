@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -13,6 +13,7 @@ const executable = process.argv[2]
 if (!executable) throw new Error('Pass the path to the preview EXE')
 // Enable the preference-changing checks only for a build with an isolated Tauri app ID.
 const verifyLifecycle = process.argv.includes('--verify-lifecycle')
+const verifyMedia = process.argv.includes('--verify-media')
 const profile = await mkdtemp(path.join(tmpdir(), 'locallink-webview-smoke-'))
 const reserver = createServer()
 await new Promise(resolve => reserver.listen(0, '127.0.0.1', resolve))
@@ -79,8 +80,10 @@ try {
   const target = [...transport.peers.values()][0]
   assert.ok(target, 'packaged app registered with the existing LocalSend peer')
 
-  const bytes = randomBytes(128 * 1024 + 3)
-  const filename = 'locallink-smoke-' + randomUUID() + '.bin'
+  const bytes = verifyMedia
+    ? Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64')
+    : randomBytes(128 * 1024 + 3)
+  const filename = 'locallink-smoke-' + randomUUID() + (verifyMedia ? '.png' : '.bin')
   const file = path.join(fixture, filename)
   await writeFile(file, bytes)
   const sending = transport.send(target.id, file)
@@ -94,6 +97,28 @@ try {
     await toast.waitFor({ timeout: 4000 })
     await toast.getByRole('button', { name: 'Dismiss notification' }).click()
     await toast.waitFor({ state: 'detached' })
+  }
+  if (verifyMedia) {
+    await page.getByRole('button', { name: /Smoke peer/ }).click()
+    const imageCard = page.locator('.ll-transfer').filter({ hasText: filename })
+    await imageCard.getByRole('button', { name: 'Copy image' }).waitFor()
+    await imageCard.locator('img.ll-image-preview').waitFor({ timeout: 10000 })
+    const peerId = await page.locator('.ll-timeline').getAttribute('data-peer-id')
+    const job = await page.evaluate(async ([peer, values]) => {
+      const body = new Uint8Array(values)
+      return window.__TAURI_INTERNALS__.invoke('send_pasted_image', body, {
+        headers: { 'x-locallink-peer': peer, 'x-locallink-image': 'image/png' },
+      })
+    }, [peerId, Array.from(bytes)])
+    assert.ok(job, 'the native paste command queued an image transfer')
+    const receiveFolder = path.join(fixture, 'received')
+    let uploaded
+    for (let attempt = 0; attempt < 60 && !uploaded; attempt++) {
+      const [name] = (await readdir(receiveFolder).catch(() => [])).filter(name => /^Image-.*\.png$/.test(name))
+      if (name) uploaded = await readFile(path.join(receiveFolder, name)).catch(() => null)
+      if (!uploaded) await delay(250)
+    }
+    assert.deepEqual(uploaded, bytes, 'the legacy receiver got the original pasted image bytes')
   }
   await page.locator('#btn-nav-storage').click()
   await page.locator('.ll-center[data-mode=received]').getByText(filename, { exact: true }).waitFor()
@@ -150,7 +175,7 @@ try {
     for (let attempt = 0; attempt < 40 && app.exitCode === null; attempt++) await delay(125)
     assert.equal(app.exitCode, 0, 'closing with background mode disabled exited cleanly')
   }
-  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length, verifiedLifecycle: verifyLifecycle }))
+  console.log(JSON.stringify({ result: 'pass', readyMs, packagedReceiveBytes: bytes.length, verifiedLifecycle: verifyLifecycle, verifiedMedia: verifyMedia }))
 } finally {
   transport?.stop()
   if (received) await unlink(received).catch(() => {})

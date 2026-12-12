@@ -4,6 +4,7 @@ mod assets;
 mod browser_share;
 mod discovery;
 mod desktop_lifecycle;
+mod desktop_clipboard;
 mod login_start;
 mod everything;
 mod file_send;
@@ -28,7 +29,7 @@ mod transport_fixture;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::HashSet, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
+use std::{collections::HashSet, path::PathBuf, sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex}};
 use uuid::Uuid;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
@@ -39,6 +40,12 @@ struct SelectedFiles(Mutex<HashSet<PathBuf>>);
 
 #[derive(Default)]
 struct ReceivedCleanup(Mutex<()>);
+
+#[derive(Default)]
+struct ClipboardRequest {
+    sequence: AtomicU64,
+    write: Mutex<()>,
+}
 
 struct NativeSearch(Mutex<Result<search_state::LocalSearch, String>>);
 
@@ -381,6 +388,68 @@ async fn preview_transfer_file(app: AppHandle, id: String) -> Result<String, Str
     let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || transfer_files::preview(&receiver.transfer_path(&id)?))
         .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn copy_transfer_image(window: tauri::WebviewWindow, app: AppHandle, id: String) -> Result<bool, String> {
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    let sequence = app.state::<ClipboardRequest>().sequence.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    tauri::async_runtime::spawn_blocking(move || {
+        let receiver = app.state::<Arc<incoming::Receiver>>();
+        let image = desktop_clipboard::ClipboardImage::read(&receiver.transfer_path(&id)?)?;
+        let clipboard = app.state::<ClipboardRequest>();
+        let _write = clipboard.write.lock().map_err(|error| error.to_string())?;
+        if clipboard.sequence.load(Ordering::Acquire) != sequence {
+            return Ok(false);
+        }
+        image.copy(owner)?;
+        Ok(true)
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn copy_clipboard_text(window: tauri::WebviewWindow, text: String) -> Result<(), String> {
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    let app = window.app_handle().clone();
+    let sequence = app.state::<ClipboardRequest>().sequence.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    tauri::async_runtime::spawn_blocking(move || {
+        let clipboard = app.state::<ClipboardRequest>();
+        let _write = clipboard.write.lock().map_err(|error| error.to_string())?;
+        if clipboard.sequence.load(Ordering::Acquire) == sequence {
+            desktop_clipboard::copy_text(owner, &text)?;
+        }
+        Ok(())
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn clipboard_file_selection(window: tauri::WebviewWindow) -> Result<Vec<PathBuf>, String> {
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0 as isize;
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = desktop_clipboard::selected_paths(owner)?;
+        remember_paths(window.app_handle(), paths)
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn send_pasted_image(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Value, String> {
+    let header = |key| request.headers().get(key).and_then(|header| header.to_str().ok()).map(str::to_owned);
+    let mime = header("x-locallink-image").ok_or("Missing image format")?;
+    let peer = header("x-locallink-peer").ok_or("Missing destination device")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("Expected image bytes".to_owned()) };
+    if bytes.len() > 32 * 1024 * 1024 {
+        return Err("Paste an image up to 32 MiB".to_owned());
+    }
+    let bytes = bytes.clone();
+    let root = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+    let (image, files) = tauri::async_runtime::spawn_blocking(move || {
+        let image = desktop_clipboard::PastedImage::stage(&root, &mime, &bytes)?;
+        let files = selection::collect(vec![image.path.clone()])?;
+        Ok::<_, String>((image, files))
+    }).await.map_err(|error| error.to_string())??;
+    let job = start_file_send(app, peer, files, None).await?;
+    image.retain();
+    Ok(job)
 }
 
 #[tauri::command]
@@ -769,6 +838,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(SelectedFiles::default())
         .manage(ReceivedCleanup::default())
+        .manage(ClipboardRequest::default())
         .manage(NativeUpdate::default())
         .manage(jobs::Jobs::default())
         .manage(browser_share::Shares::default())
@@ -799,7 +869,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_window_state, login_start_preference, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_window_state, login_start_preference, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, copy_transfer_image, copy_clipboard_text, clipboard_file_selection, send_pasted_image, recycle_received_files, open_transfer_file, device_history, open_received_folder, change_receive_directory, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

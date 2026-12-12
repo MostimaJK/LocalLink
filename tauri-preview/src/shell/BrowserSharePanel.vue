@@ -86,7 +86,7 @@ async function copyLink() {
   const url = session.value?.url
   if (!url) return
   try {
-    await navigator.clipboard.writeText(url)
+    await desktop.copyText(url)
     feedback.value = say('已複製', '已复制', 'Copied')
   } catch (error) {
     feedback.value = String(error)

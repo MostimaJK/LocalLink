@@ -210,7 +210,7 @@ defineExpose({ openConnect, edit })
 const copyStatus = ref('')
 async function copyEndpoint(endpoint: string) {
   try {
-    await navigator.clipboard.writeText(endpoint)
+    await desktop.copyText(endpoint)
     copyStatus.value = say('已複製', '已复制', 'Copied')
   } catch {
     copyStatus.value = say('複製失敗，請重試', '复制失败，请重试', 'Copy failed. Try again.')

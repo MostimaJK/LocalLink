@@ -150,6 +150,10 @@ export interface PreviewDesktop {
   transferRows(filters: TransferFilters): Promise<TransferPage>
   removeTransferRecord(id: string): Promise<void>
   previewTransferFile(id: string): Promise<string>
+  copyTransferImage(id: string): Promise<boolean>
+  copyText(text: string): Promise<void>
+  clipboardFileSelection(): Promise<string[]>
+  sendPastedImage(peerId: string, file: File): Promise<string>
   recycleReceivedFiles(ids: string[]): Promise<{ cancelled?: boolean; count: number; errors: string[] }>
   retry(id: string): Promise<string>
   cancel(id: string): Promise<boolean>
@@ -199,6 +203,16 @@ export const desktop: PreviewDesktop = {
   transferRows: filters => invoke('transfer_rows', { filters }),
   removeTransferRecord: id => invoke('remove_transfer_record', { id }),
   previewTransferFile: id => invoke('preview_transfer_file', { id }),
+  copyTransferImage: id => invoke('copy_transfer_image', { id }),
+  copyText: text => electron?.previewCall ? navigator.clipboard.writeText(text) : invoke('copy_clipboard_text', { text }),
+  clipboardFileSelection: () => electron?.previewCall ? Promise.resolve([]) : invoke('clipboard_file_selection'),
+  sendPastedImage: async (peerId, file) => {
+    const bytes = await file.arrayBuffer()
+    if (electron?.previewCall) return invoke('send_pasted_image', { peerId, mime: file.type, bytes: new Uint8Array(bytes) })
+    return invokeTauri('send_pasted_image', bytes, {
+      headers: { 'x-locallink-peer': peerId, 'x-locallink-image': file.type },
+    })
+  },
   recycleReceivedFiles: ids => invoke('recycle_received_files', { ids }),
   retry: id => invoke('retry', { id }),
   cancel: id => invoke('cancel', { id }),
