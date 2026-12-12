@@ -28,18 +28,39 @@ jobs:
       - run: npm --prefix sidecar ci --omit=dev
       - run: npm test
       - name: Build portable EXE
+        id: build
         shell: pwsh
         run: |
           $env:RUSTUP_TOOLCHAIN = '1.99.1-x86_64-pc-windows-msvc'
           $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
           npm run tauri -- build --target x86_64-pc-windows-msvc --no-bundle -- --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --release --features tauri/custom-protocol --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/package-portable.ps1
+          cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --release --features tauri/custom-protocol --locked
+          exit $LASTEXITCODE
+      - name: Ensure Evergreen WebView2 is present
+        shell: pwsh
+        run: |
+          $id = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @("HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$id", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$id")
+          function Get-WebViewVersion {
+            foreach ($key in $keys) {
+              $version = Get-ItemPropertyValue -LiteralPath $key -Name pv -ErrorAction SilentlyContinue
+              if ($version -and [version]$version -gt [version]'0.0.0.0') { return $version }
+            }
+          }
+          $version = Get-WebViewVersion
+          if (!$version) {
+            choco install webview2-runtime --yes --no-progress
+            if ($LASTEXITCODE -notin 0,1641,3010) { exit $LASTEXITCODE }
+            $version = Get-WebViewVersion
+          }
+          if (!$version) { throw 'Evergreen WebView2 is unavailable on this runner' }
+          Write-Host "Evergreen WebView2 version $version"
       - name: Exercise packaged WebView and transfer service
         run: node scripts/smoke.mjs .build/LocalLink-1.2.4-Tauri-Preview-Portable.exe
       - uses: actions/upload-artifact@v4
+        if: always() && steps.build.outcome == 'success'
         with:
           name: LocalLink-Tauri-Windows-x64-Preview
           if-no-files-found: error
@@ -48,3 +69,31 @@ jobs:
             tauri-preview/.build/SHA256SUMS.txt
             tauri-preview/.build/build.json
             tauri-preview/.build/components.json
+
+  legacy-update-selection:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tauri-preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: tauri-preview/package-lock.json
+      - run: npm ci
+      - name: Check the released 1.2.3 Portable executable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.2.3 --repo "${{ github.repository }}" --pattern 'LocalLink-1.2.3-Portable.exe' --dir .build/legacy
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $file = Get-Item -LiteralPath '.build/legacy/LocalLink-1.2.3-Portable.exe'
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($file.Length -ne 164099672 -or $hash -ne 'b0fed7121a14adfe13276fc80174ebd5ac51acb1674b8d32a546e73cfedb448e') {
+            throw 'Unexpected 1.2.3 release asset'
+          }
+          node scripts/check-legacy-updater.mjs $file.FullName
+          exit $LASTEXITCODE
