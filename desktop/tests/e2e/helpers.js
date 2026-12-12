@@ -128,7 +128,14 @@ module.exports = { DESKTOP_DIR, tmpUserDataDir, launchApp, getPersistedSettings,
 async function chooseSetting(page,id,value) {
   const index=await page.locator('#'+id).evaluate((el,value)=>[...el.options].findIndex(o=>o.value===value),value);
   if(index<0)throw new Error('Unknown setting option: '+value);
-  await page.locator('#'+id+'-trigger').click();
+  const trigger=page.locator('#'+id+'-trigger');
+  // A language change rebuilds the settings pane and restores focus to
+  // the new trigger. Reopen it from the keyboard during consecutive changes.
+  if(id==='interface-language' && await trigger.evaluate(el=>el===document.activeElement)){
+    await trigger.press('Enter');
+  }else{
+    await trigger.click();
+  }
   await page.locator('#'+id+'-option-'+index).click();
 }
 module.exports.chooseSetting=chooseSetting;
