@@ -26,6 +26,7 @@ use lru::LruCache;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::fmt::Debug;
+use std::{future::Future, pin::Pin};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::num::NonZeroUsize;
 use std::ops::Deref;
@@ -70,6 +71,7 @@ pub(crate) struct V2State {
 
 #[derive(Clone)]
 pub struct AppState {
+    dispatcher: Option<RequestDispatcher>,
     /// Information about server's device.
     info: Arc<Mutex<ClientInfo>>,
 
@@ -112,6 +114,7 @@ impl AppState {
         let internal = internal_config.map(|config| Arc::new(InternalState::new(config)));
 
         Self {
+            dispatcher: None,
             info,
             web: Arc::new(WebState::from(web_config)),
             internal,
@@ -223,13 +226,34 @@ pub async fn start_with_port(
     web_config: WebConfig,
     stop_rx: oneshot::Receiver<()>,
 ) -> anyhow::Result<ServerHandle> {
+    start_with_dispatcher(port, tls_config, info, internal_config, v2_config, web_config, stop_rx, None).await
+}
+
+/// A local application dispatcher using the existing LocalSend HTTP/TLS listener.
+pub type RequestDispatcher = Arc<dyn Fn(Request<Incoming>, RequestClientInfo) ->
+    Pin<Box<dyn Future<Output = Response<BoxedBody>> + Send>> + Send + Sync>;
+
+pub use common::response::BoxedBody as DispatchBody;
+
+/// Starts the upstream listener with an optional application protocol dispatcher.
+pub async fn start_with_dispatcher(
+    port: u16,
+    tls_config: Option<TlsConfig>,
+    info: ClientInfo,
+    internal_config: Option<InternalConfig>,
+    v2_config: Option<ServerConfigV2>,
+    web_config: WebConfig,
+    stop_rx: oneshot::Receiver<()>,
+    dispatcher: Option<RequestDispatcher>,
+) -> anyhow::Result<ServerHandle> {
     // Installed before returning, so that a client built right after (which
     // skips the install when a provider exists) does not race the accept task.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let ipv4_socket_addr = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port);
     let info = Arc::new(Mutex::new(info));
-    let state = AppState::new(info.clone(), internal_config, v2_config, web_config);
+    let mut state = AppState::new(info, internal_config, v2_config, web_config);
+    state.dispatcher = dispatcher;
 
     let ipv4_listener = tokio::net::TcpListener::bind(ipv4_socket_addr).await?;
     // With port 0, the IPv6 listener must reuse the port the IPv4 listener got.
@@ -383,7 +407,7 @@ async fn start_server_with_listener(
 ) -> anyhow::Result<()> {
     // Browsers have no client certificate, so presenting one is optional while
     // the web pages are served. A certificate that is presented is still verified.
-    let mandatory_client_auth = matches!(app_state.web.share, WebShare::Disabled);
+    let mandatory_client_auth = app_state.dispatcher.is_none() && matches!(app_state.web.share, WebShare::Disabled);
 
     let tls_acceptor = match tls_config {
         Some(tls_config) => Some(
@@ -546,10 +570,16 @@ where
         .serve_connection(
             TokioIo::new(io),
             hyper::service::service_fn(move |mut req: Request<Incoming>| {
-                req.extensions_mut()
-                    .insert::<RequestClientInfo>(client_info.clone());
-                req.extensions_mut().insert::<AppState>(app_state.clone());
-                handle_request(req)
+                let client = client_info.clone();
+                let state = app_state.clone();
+                async move {
+                    if let Some(dispatcher) = state.dispatcher {
+                        return Ok(dispatcher(req, client).await);
+                    }
+                    req.extensions_mut().insert::<RequestClientInfo>(client);
+                    req.extensions_mut().insert::<AppState>(state);
+                    handle_request(req).await
+                }
             }),
         )
         .await
@@ -588,6 +618,15 @@ pub struct RequestClientInfo {
 }
 
 impl RequestClientInfo {
+    pub fn peer_ip(&self) -> PeerIp {
+        self.ip
+    }
+
+    /// Identity proven by a client certificate during the TLS handshake.
+    pub fn authenticated_fingerprint(&self) -> Option<String> {
+        self.cert.as_deref().map(fingerprint_from_cert_der)
+    }
+
     /// The fingerprint identifying the client, given the one it `claimed`:
     /// - TLS with a client certificate: the SHA-256 fingerprint (uppercase hex)
     ///   of that certificate, verified during the mTLS handshake.

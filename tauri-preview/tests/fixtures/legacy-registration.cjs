@@ -35,9 +35,15 @@ transport.route = (request, response) => {
   }
   return route(request, response);
 };
-transport.start().then(info => {
+transport.start().then(async info => {
   process.stdout.write(JSON.stringify(info) + '\n');
   ready = true;
+  if (sendMode === 'send') {
+    const port = Number(process.argv[5]);
+    const peer = await transport.discover('127.0.0.1:' + port);
+    const record = await transport.send(peer.id, process.argv[6]);
+    process.stdout.write(JSON.stringify({ sent: record.status }) + '\n');
+  }
 }).catch(error => {
   process.stderr.write(error.message + '\n');
   process.exitCode = 1;

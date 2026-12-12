@@ -2197,6 +2197,7 @@ dependencies = [
  "futures-util",
  "http-body",
  "http-body-util",
+ "hyper",
  "if-addrs",
  "indexmap 2.15.0",
  "localsend",

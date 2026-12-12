@@ -5,6 +5,8 @@ mod discovery;
 mod everything;
 mod file_send;
 mod identity;
+mod incoming;
+mod incoming_disk;
 mod profile;
 mod registration;
 mod search;

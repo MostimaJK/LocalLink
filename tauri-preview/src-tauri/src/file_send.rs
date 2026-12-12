@@ -312,7 +312,7 @@ fn body(file: File, size: u64, expected: Option<String>, progress: impl FnMut(u6
     Body::wrap(StreamBody::new(frames))
 }
 
-fn disk_identity(file: &File, size: u64) -> Option<String> {
+pub(crate) fn disk_identity(file: &File, size: u64) -> Option<String> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the File owns a live Windows handle and info is a writable output struct.
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
@@ -330,7 +330,7 @@ fn filetime_ns(time: FILETIME) -> i128 {
     (ticks - UNIX_EPOCH_TICKS) * 100
 }
 
-fn open(path: &Path) -> io::Result<File> {
+pub(crate) fn open(path: &Path) -> io::Result<File> {
     const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     let file = OpenOptions::new().read(true).share_mode(1).custom_flags(OPEN_REPARSE_POINT).open(path)?;
     let metadata = file.metadata()?;
@@ -362,7 +362,7 @@ fn hash_file(mut file: File, length: u64, cancel: &CancellationToken) -> Result<
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn valid_relative(name: &str) -> bool {
+pub(crate) fn valid_relative(name: &str) -> bool {
     name.encode_utf16().count() <= 4096 && name.split('/').all(|part| {
         if part.is_empty() || part.encode_utf16().count() > 180 || part.ends_with(['.', ' '])
             || part.eq_ignore_ascii_case(".locallink-partials")

@@ -5,7 +5,7 @@ use hyper::{http, Response, StatusCode};
 use serde::Serialize;
 
 /// Response body that is either fully buffered or streamed (e.g. file downloads).
-pub(crate) type BoxedBody = BoxBody<Bytes, std::io::Error>;
+pub type BoxedBody = BoxBody<Bytes, std::io::Error>;
 
 /// Creates a fully buffered response body.
 pub(crate) fn full_body(bytes: impl Into<Bytes>) -> BoxedBody {

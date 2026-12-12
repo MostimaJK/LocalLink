@@ -7,6 +7,7 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+hyper = { version = "1", features = ["http1", "server"] }
 bytes = "1"
 http-body = "1"
 http-body-util = "0.1"
