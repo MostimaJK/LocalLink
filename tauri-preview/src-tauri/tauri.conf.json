@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LocalLink Tauri Preview",
+  "version": "1.2.4",
+  "identifier": "com.locallink.tauri-preview",
+  "build": {
+    "beforeBuildCommand": "npm run stage && npm run build",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "label": "main", "title": "LocalLink", "width": 1040, "height": 720, "minWidth": 700 }],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:",
+      "capabilities": ["preview"]
+    }
+  },
+  "bundle": { "active": false, "icon": ["../../desktop/src/icons/app/locallink.ico"] }
+}

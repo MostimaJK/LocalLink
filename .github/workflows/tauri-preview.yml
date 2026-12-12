@@ -1,0 +1,48 @@
+name: Windows Tauri preview
+on:
+  push:
+    branches: [codex/tauri-rust]
+    paths: ['tauri-preview/**', 'desktop/src/js/network/**', 'desktop/lib/transfer-staging.js', '.github/workflows/tauri-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: tauri-preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.19.0'
+          cache: npm
+          cache-dependency-path: |
+            tauri-preview/package-lock.json
+            tauri-preview/sidecar/package-lock.json
+      - name: Install Rust MSVC
+        shell: pwsh
+        run: rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal
+      - run: npm ci
+      - run: npm --prefix sidecar ci --omit=dev
+      - run: npm test
+      - name: Build portable EXE
+        shell: pwsh
+        run: |
+          $env:RUSTUP_TOOLCHAIN = '1.99.1-x86_64-pc-windows-msvc'
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
+          npm run tauri -- build --target x86_64-pc-windows-msvc --no-bundle -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/package-portable.ps1
+      - name: Exercise packaged WebView and transfer service
+        run: node scripts/smoke.mjs .build/LocalLink-1.2.4-Tauri-Preview-Portable.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalLink-Tauri-Windows-x64-Preview
+          if-no-files-found: error
+          path: |
+            tauri-preview/.build/LocalLink-1.2.4-Tauri-Preview-Portable.exe
+            tauri-preview/.build/SHA256SUMS.txt
+            tauri-preview/.build/build.json
+            tauri-preview/.build/components.json
