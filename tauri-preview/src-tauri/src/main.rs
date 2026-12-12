@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod browser_share;
 mod discovery;
 mod everything;
 mod file_send;
@@ -58,11 +59,17 @@ struct RetrySource {
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
     let receive = app.state::<Arc<incoming::Receiver>>();
-    let receive_offers = receive.offers();
+    let mut receive_offers = receive.offers();
+    let share = app.state::<browser_share::Shares>().current().await;
+    if let Some(room) = &share {
+        receive_offers.extend(room.offers());
+    }
     let receive_records = receive.active_records();
     let native_records: Vec<_> = app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?
         .values().flat_map(|batch| batch.snapshot()).collect();
     let mut snapshot = call(app.clone(), "snapshot", Value::Null).await?;
+    snapshot["share"] = json!(share.map(|room| room.snapshot()));
+    snapshot["shareTls"] = json!(browser_share::tls_configured());
     if let Some(warning) = app.state::<discovery::Discovery>().warning() {
         snapshot["warning"] = json!(warning);
     }
@@ -85,6 +92,7 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
     let snapshot = tauri::async_runtime::spawn_blocking(move || {
         let receiver = handle.state::<Arc<incoming::Receiver>>();
         snapshot["peers"] = json!(handle.state::<peers::Peers>().snapshot(&receiver)?);
+        snapshot["shareAddresses"] = json!(browser_share::addresses());
         with_search(&handle, |search| {
             search.add_to_snapshot(&mut snapshot);
             snapshot["update"] = with_update(&handle, |status| Ok(status.snapshot()))?;
@@ -133,6 +141,11 @@ async fn decide(app: AppHandle, id: String, accept: bool) -> Result<Value, Strin
     if let Ok(key) = Uuid::parse_str(&id) {
         if app.state::<Arc<incoming::Receiver>>().decide(key, accept) {
             return Ok(Value::Null);
+        }
+        if let Some(room) = app.state::<browser_share::Shares>().current().await {
+            if room.decide(key, accept) {
+                return Ok(Value::Null);
+            }
         }
     }
     call(app, "decide", json!({ "id": id, "accept": accept })).await
@@ -207,26 +220,47 @@ async fn set_trust(
 
 #[tauri::command]
 async fn start_share(app: AppHandle, address: String, allow_http: bool, multiple: bool) -> Result<Value, String> {
-    call(app, "start_share", json!({ "address": address, "allowHttp": allow_http, "multiple": multiple })).await
+    let address = address.parse::<std::net::Ipv4Addr>().map_err(|_| "Select an available network address")?;
+    let available = tauri::async_runtime::spawn_blocking(browser_share::addresses)
+        .await.map_err(|error| error.to_string())?;
+    if !available.contains(&address) {
+        return Err("Select an available network address".to_owned());
+    }
+    let cache = app.path().app_cache_dir().map_err(|error| error.to_string())?;
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    app.state::<browser_share::Shares>().start(address, allow_http, multiple, receiver, &cache).await?;
+    snapshot(app).await
 }
 
 #[tauri::command]
 async fn stop_share(app: AppHandle) -> Result<Value, String> {
-    call(app, "stop_share", Value::Null).await
+    app.state::<browser_share::Shares>().stop().await;
+    snapshot(app).await
 }
 
 #[tauri::command]
-async fn share_add(app: AppHandle, room_id: String, paths: Vec<PathBuf>) -> Result<Value, String> {
+async fn share_add(app: AppHandle, room_id: Uuid, paths: Vec<PathBuf>) -> Result<Value, String> {
     ensure_selected(&app, &paths)?;
     if paths.iter().any(|path| !path.is_file()) {
         return Err("Choose files for browser sharing".to_owned());
     }
-    call(app, "share_add", json!({ "roomId": room_id, "paths": paths })).await
+    let room = app.state::<browser_share::Shares>().current().await
+        .filter(|room| room.id == room_id).ok_or("Open a browser share session first")?;
+    room.add(paths).await
 }
 
 #[tauri::command]
-async fn share_message(app: AppHandle, room_id: String, text: String) -> Result<Value, String> {
-    call(app, "share_message", json!({ "roomId": room_id, "text": text })).await
+async fn share_retry_save(app: AppHandle, room_id: Uuid, id: Uuid) -> Result<bool, String> {
+    let room = app.state::<browser_share::Shares>().current().await
+        .filter(|room| room.id == room_id).ok_or("Open a browser share session first")?;
+    Ok(room.retry_save(id).await)
+}
+
+#[tauri::command]
+async fn share_message(app: AppHandle, room_id: Uuid, text: String) -> Result<Value, String> {
+    let room = app.state::<browser_share::Shares>().current().await
+        .filter(|room| room.id == room_id).ok_or("Open a browser share session first")?;
+    Ok(json!(room.message(&text)))
 }
 
 #[tauri::command]
@@ -357,10 +391,11 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
 async fn apply_update(app: AppHandle) -> Result<Value, String> {
     let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
     let target = std::env::current_exe().map_err(|error| error.to_string())?;
-    let (result, _paused) = tauri::async_runtime::spawn_blocking({
+    let (result, _paused, _paused_share) = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         move || {
             let paused = app.state::<Arc<incoming::Receiver>>().pause()?;
+            let paused_share = app.state::<browser_share::Shares>().pause()?;
             let staged = with_update(&app, |status| {
                 if status.checking || status.downloading || status.applying {
                     return Err("An update is already in progress".to_owned());
@@ -384,7 +419,7 @@ async fn apply_update(app: AppHandle) -> Result<Value, String> {
                     Ok(())
                 })?;
             }
-            result.map(|id| (id, paused))
+            result.map(|id| (id, paused, paused_share))
         }
     })
     .await
@@ -515,6 +550,7 @@ async fn import_profile(app: AppHandle) -> Result<Value, String> {
         let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
         let worker = app.state::<Worker>();
         let _paused = app.state::<Arc<incoming::Receiver>>().pause()?;
+        let _paused_share = app.state::<browser_share::Shares>().pause()?;
         worker.request("begin_profile_import", Value::Null)?;
         let result = profile::capture(&source, &data, identity::validate_profile);
         let _ = worker.request("end_profile_import", Value::Null);
@@ -572,6 +608,7 @@ fn main() {
         .manage(SelectedFiles::default())
         .manage(NativeUpdate::default())
         .manage(NativeSends::default())
+        .manage(browser_share::Shares::default())
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;
@@ -597,13 +634,14 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<discovery::Discovery>().stop();
+                app.state::<browser_share::Shares>().shutdown();
                 if let Ok(mut listener) = app.state::<Mutex<incoming::Listener>>().lock() {
                     listener.request_stop();
                 }

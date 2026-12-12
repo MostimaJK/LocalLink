@@ -13,8 +13,9 @@ const packaged = path.join(__dirname, 'desktop/src/js/network/localsend.js');
 const { LocalSend } = require(fs.existsSync(packaged)
   ? packaged
   : '../../desktop/src/js/network/localsend.js');
-const sharePath = path.join(__dirname, 'desktop/lib/browser-share.js');
-const { startShare, usesTLS } = require(fs.existsSync(sharePath) ? sharePath : '../../desktop/lib/browser-share.js');
+const nativePort = Number(process.env.LOCALLINK_NATIVE_LISTENER_PORT);
+const nativeShell = Number.isInteger(nativePort) && nativePort > 0 && nativePort <= 65535;
+const legacyShare = nativeShell ? null : require('../../desktop/lib/browser-share.js');
 
 const dataDir = path.resolve(process.argv[2]);
 const imported = openImported(dataDir);
@@ -106,8 +107,7 @@ const configured = {
 };
 let networkNotice = '';
 if (process.env.LOCALLINK_NATIVE_DISCOVERY === '1') configured.discovery = false;
-const nativePort = Number(process.env.LOCALLINK_NATIVE_LISTENER_PORT);
-if (Number.isInteger(nativePort) && nativePort > 0 && nativePort <= 65535) configured.externalListenerPort = nativePort;
+if (nativeShell) configured.externalListenerPort = nativePort;
 if (process.env.LOCALLINK_PREVIEW_LOOPBACK === '1') {
   configured.port = 0;
   configured.discovery = false;
@@ -127,7 +127,7 @@ function recordTransfer(record) {
 
 // The standalone Electron development host still uses the legacy search adapter.
 const desktopAssets = path.resolve(__dirname, '../../desktop');
-const search = fs.existsSync(sharePath) ? null : require('./electron-search.cjs').open(db, settings, desktopAssets, dataDir);
+const search = nativeShell ? null : require('./electron-search.cjs').open(db, settings, desktopAssets, dataDir);
 
 let browserShare;
 function shareAddresses() {
@@ -170,8 +170,8 @@ function snapshot() {
     warning: transport.discoveryError || networkNotice,
     ...search?.snapshot(),
     update: { checked: false, downloading: false, ready: false },
-    shareTls: usesTLS(),
-    shareAddresses: shareAddresses(),
+    shareTls: legacyShare?.usesTLS() ?? false,
+    shareAddresses: nativeShell ? [] : shareAddresses(),
     share: browserShare && !browserShare.closed ? browserShare.snapshot() : null,
     profileImported: Boolean(imported),
     restartRequired: !imported && fs.existsSync(path.join(dataDir, importedName)),
@@ -360,10 +360,11 @@ async function dispatch(method, args) {
       if (!search) throw new Error('Search is handled by the desktop application');
       return search.dispatch(method, args);
     case 'start_share': {
+      if (!legacyShare) throw new Error('Browser sharing is handled by the desktop application');
       if (importing || applying) throw new Error('Wait for the current operation to complete');
       if (browserShare && !browserShare.closed) return snapshot();
       if (!shareAddresses().includes(args.address)) throw new Error('Select an available network address');
-      browserShare = await startShare({
+      browserShare = await legacyShare.startShare({
         address: args.address,
         receiveDir: () => receiveDir,
         record: recordTransfer,

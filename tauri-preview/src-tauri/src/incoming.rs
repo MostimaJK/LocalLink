@@ -207,6 +207,20 @@ impl Receiver {
         Ok(Listener { handle, stop: Some(stop), cancel })
     }
 
+    pub fn directory(&self) -> PathBuf {
+        self.root.lock().expect("receive root").clone()
+    }
+
+    pub fn browser_receipt_limit(&self) -> Option<Duration> {
+        self.store.browser_receipt_limit()
+    }
+
+    pub async fn save_browser_record(&self, record: Value) -> Result<(), String> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || store.save_browser_record(&record))
+            .await.map_err(|error| error.to_string())?
+    }
+
     pub fn announcement(&self) -> Value {
         self.info.lock().expect("receiver info").clone()
     }

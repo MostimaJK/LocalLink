@@ -91,6 +91,13 @@ impl Store {
         Ok(value.filter(Value::is_object).unwrap_or_else(|| json!({})))
     }
 
+    pub fn browser_receipt_limit(&self) -> Option<Duration> {
+        let value = self.setting("locallink.receiptMinutes").ok()??;
+        let minutes = value.as_f64().or_else(|| value.as_str()?.parse().ok())?;
+        if !minutes.is_finite() || minutes <= 0.0 { return None; }
+        Some(Duration::from_secs_f64(minutes.min(1440.0) * 60.0))
+    }
+
     fn setting(&self, key: &str) -> Result<Option<Value>, String> {
         let Some(database) = &self.imported else { return Ok(None) };
         let database = database.lock().map_err(error)?;
@@ -118,6 +125,18 @@ impl Store {
             ).map_err(error)?;
         }
         tx.commit().map_err(error)
+    }
+
+    pub fn save_browser_record(&self, record: &Value) -> Result<(), String> {
+        let id = record["id"].as_str().ok_or("Missing browser transfer ID")?;
+        let data = serde_json::to_string(record).map_err(error)?;
+        let db = self.current.lock().map_err(error)?;
+        db.execute(
+            "INSERT INTO transfers VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET record=excluded.record, updated=excluded.updated",
+            (id, data, millis()),
+        ).map_err(error)?;
+        Ok(())
     }
 
     pub fn confirm(&self, peer: &str, ids: &[String]) -> Result<Vec<String>, String> {

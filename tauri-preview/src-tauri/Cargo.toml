@@ -7,13 +7,20 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.23"
+hyper-util = { version = "0.1", features = ["tokio"] }
+percent-encoding = "2"
+png = "0.18"
+ring = "0.17"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+x509-parser = "0.18"
 hyper = { version = "1", features = ["http1", "server"] }
 bytes = "1"
 http-body = "1"
 http-body-util = "0.1"
 indexmap = { version = "2", features = ["serde"] }
 futures-util = "0.3"
-tokio-util = "0.7"
+tokio-util = { version = "0.7", features = ["io"] }
 if-addrs = "0.15"
 tokio = { version = "1", features = ["macros", "sync", "time"] }
 localsend = { path = "vendor/localsend", features = ["discovery"] }
@@ -28,6 +35,9 @@ url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 windows-sys = { version = "0.61", features = ["Win32_Networking_WinHttp", "Win32_Storage_FileSystem"] }
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14.8", default-features = false, features = ["crypto", "pem", "ring"] }
 
 [profile.release]
 strip = true

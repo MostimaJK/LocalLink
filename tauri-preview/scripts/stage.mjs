@@ -37,10 +37,9 @@ for (const file of ['localsend.js', 'routes.js', 'bandwidth.js', 'receive-file.j
   const relative = 'desktop/src/js/network/' + file
   await add(relative, path.join(root, '..', relative))
 }
-for (const file of ['transfer-staging.js', 'browser-share.js', 'browser-room.js', 'share-thumbnail.js']) {
+for (const file of ['transfer-staging.js']) {
   await add('desktop/lib/' + file, path.join(root, '../desktop/lib/', file))
 }
-await addDirectory('desktop/src/browser-share', path.join(root, '../desktop/src/browser-share'))
 
 // Install only production dependencies in a separate lockfile; Vue and build tools stay out of the EXE.
 await addDirectory('node_modules', path.join(root, 'sidecar/node_modules'))
