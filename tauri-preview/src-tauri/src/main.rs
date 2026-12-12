@@ -6,7 +6,7 @@ mod worker;
 use serde_json::{json, Value};
 use std::{collections::HashSet, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use worker::Worker;
 
 #[derive(Default)]
@@ -47,6 +47,100 @@ async fn retry(app: AppHandle, id: String) -> Result<Value, String> {
     call(app, "retry", json!({ "id": id })).await
 }
 
+#[tauri::command]
+async fn send_text(app: AppHandle, peer_id: String, text: String) -> Result<Value, String> {
+    call(app, "send_text", json!({ "peerId": peer_id, "text": text })).await
+}
+
+#[tauri::command]
+async fn pair(app: AppHandle, peer_id: String) -> Result<Value, String> {
+    call(app, "pair", json!({ "peerId": peer_id })).await
+}
+
+#[tauri::command]
+async fn set_trust(
+    app: AppHandle,
+    peer_id: String,
+    auto_receive: Option<bool>,
+    revoke: Option<bool>,
+) -> Result<Value, String> {
+    call(
+        app,
+        "set_trust",
+        json!({ "peerId": peer_id, "autoReceive": auto_receive, "revoke": revoke }),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn start_share(app: AppHandle, address: String, allow_http: bool, multiple: bool) -> Result<Value, String> {
+    call(app, "start_share", json!({ "address": address, "allowHttp": allow_http, "multiple": multiple })).await
+}
+
+#[tauri::command]
+async fn stop_share(app: AppHandle) -> Result<Value, String> {
+    call(app, "stop_share", Value::Null).await
+}
+
+#[tauri::command]
+async fn share_add(app: AppHandle, room_id: String, paths: Vec<PathBuf>) -> Result<Value, String> {
+    ensure_selected(&app, &paths)?;
+    if paths.iter().any(|path| !path.is_file()) {
+        return Err("Choose files for browser sharing".to_owned());
+    }
+    call(app, "share_add", json!({ "roomId": room_id, "paths": paths })).await
+}
+
+#[tauri::command]
+async fn share_message(app: AppHandle, room_id: String, text: String) -> Result<Value, String> {
+    call(app, "share_message", json!({ "roomId": room_id, "text": text })).await
+}
+
+#[tauri::command]
+async fn device_history(app: AppHandle, filters: Value) -> Result<Value, String> {
+    call(app, "device_history", filters).await
+}
+
+#[tauri::command]
+async fn open_received_folder(app: AppHandle) -> Result<(), String> {
+    let snapshot = call(app, "snapshot", Value::Null).await?;
+    let directory = snapshot["receiveDir"].as_str().ok_or("Receive folder unavailable")?;
+    std::process::Command::new("explorer.exe")
+        .arg(directory)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn choose_search_folder(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        match app.dialog().file().blocking_pick_folder().and_then(|folder| folder.into_path().ok()) {
+            Some(path) => app.state::<Worker>().request("search_folder", json!({ "path": path })),
+            None => Ok(Value::Null),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn set_search_index(app: AppHandle, enabled: bool) -> Result<Value, String> {
+    call(app, "search_index", json!({ "enabled": enabled })).await
+}
+
+#[tauri::command]
+async fn search_local(app: AppHandle, query: String) -> Result<Value, String> {
+    call(app, "search", json!({ "query": query })).await
+}
+
+#[tauri::command]
+async fn select_search_result(app: AppHandle, path: PathBuf) -> Result<Vec<PathBuf>, String> {
+    let result = call(app.clone(), "authorize_search_result", json!({ "path": path })).await?;
+    let selected = result.as_str().ok_or("Search result is unavailable")?;
+    remember_paths(&app, vec![PathBuf::from(selected)])
+}
+
 fn remember_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
     let paths: Vec<_> = paths.into_iter().filter(|path| path.is_file() || path.is_dir()).collect();
     let selected = app.state::<SelectedFiles>();
@@ -85,19 +179,43 @@ async fn pick_folder(app: AppHandle) -> Result<Vec<PathBuf>, String> {
     .map_err(|error| error.to_string())?
 }
 
+fn ensure_selected(app: &AppHandle, paths: &[PathBuf]) -> Result<(), String> {
+    let selected = app.state::<SelectedFiles>();
+    let selected = selected.0.lock().map_err(|error| error.to_string())?;
+    if paths.is_empty() || paths.iter().any(|path| !selected.contains(path)) {
+        return Err("Select the files again before sending".to_owned());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn send_files(app: AppHandle, peer_id: String, paths: Vec<PathBuf>) -> Result<Value, String> {
-    {
-        let selected = app.state::<SelectedFiles>();
-        let selected = selected.0.lock().map_err(|error| error.to_string())?;
-        if paths.is_empty() || paths.iter().any(|path| !selected.contains(path)) {
-            return Err("Select the files again before sending".to_owned());
-        }
-    }
+    ensure_selected(&app, &paths)?;
     let files = tauri::async_runtime::spawn_blocking(move || selection::collect(paths))
         .await
         .map_err(|error| error.to_string())??;
     call(app, "send", json!({ "peerId": peer_id, "files": files })).await
+}
+
+#[tauri::command]
+async fn import_profile(app: AppHandle) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let confirmed = app
+            .dialog()
+            .message("Close LocalLink Electron before selecting its profile. The profile is copied. After restarting this preview, it will use the imported identity. Keep Electron closed while using the same identity.")
+            .title("Import Electron profile")
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show();
+        if !confirmed {
+            return Ok(Value::Null);
+        }
+        match app.dialog().file().blocking_pick_folder().and_then(|folder| folder.into_path().ok()) {
+            Some(path) => app.state::<Worker>().request("import_profile", json!({ "path": path })),
+            None => Ok(Value::Null),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 async fn call(app: AppHandle, method: &'static str, args: Value) -> Result<Value, String> {
@@ -130,7 +248,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry
+            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

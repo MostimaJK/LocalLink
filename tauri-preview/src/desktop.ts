@@ -1,3 +1,13 @@
+export interface SearchResult { name: string; path: string; kind: 'file' | 'folder' }
+export interface HistoryCounts { total: number; incoming: number; outgoing: number }
+export interface BrowserShare {
+  roomId: string
+  url: string | null
+  code: string | null
+  pairedCount: number
+  messages: { id: string; sender: number; text: string }[]
+}
+
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
@@ -6,18 +16,39 @@ export interface PreviewSnapshot {
   port: number
   receiveDir: string
   warning: string
-  peers: { userId: string; username: string; ip: string; localLinkClient: boolean }[]
-  offers: { id: string; alias: string; files: { name: string; size: number }[] }[]
-  transfers: { id: string; name: string; bytes?: number; size?: number; direction: string; status: string; error?: string }[]
+  searchFolder: string
+  searchIndex: boolean
+  shareTls: boolean
+  shareAddresses: string[]
+  share: BrowserShare | null
+  profileImported: boolean
+  restartRequired: boolean
+  peers: { userId: string; username: string; ip: string; localLinkClient: boolean; trust: { paired?: boolean; autoReceive?: boolean } }[]
+  offers: { id: string; kind: 'pair' | 'receive'; fingerprint?: string; alias: string; files: { name: string; size: number }[] }[]
+  transfers: { id: string; name: string; bytes?: number; size?: number; direction: string; status: string; legacy?: boolean; text?: string; error?: string }[]
   jobs: { id: string; state: string; error?: string }[]
 }
 
 export interface PreviewDesktop {
+  startShare(address: string, allowHttp: boolean, multiple: boolean): Promise<PreviewSnapshot>
+  stopShare(): Promise<PreviewSnapshot>
+  shareAdd(roomId: string, paths: string[]): Promise<unknown>
+  shareMessage(roomId: string, text: string): Promise<boolean>
+  importProfile(): Promise<{ transfers: number; restartRequired: boolean } | null>
+  deviceHistory(filters: { peerId: string; from?: number; to?: number; expected?: HistoryCounts }): Promise<HistoryCounts & { changed?: boolean; deleted?: number }>
+  openReceivedFolder(): Promise<void>
+  chooseSearchFolder(): Promise<string | null>
+  setSearchIndex(enabled: boolean): Promise<void>
+  searchLocal(query: string): Promise<{ results: SearchResult[]; engine: string; partial: boolean }>
+  selectSearchResult(path: string): Promise<string[]>
   snapshot(): Promise<PreviewSnapshot>
   rediscover(): Promise<PreviewSnapshot>
   discover(address: string): Promise<PreviewSnapshot>
   pickFolder(): Promise<string[]>
   pickFiles(): Promise<string[]>
+  sendText(peerId: string, text: string): Promise<string>
+  pair(peerId: string): Promise<string>
+  setTrust(peerId: string, autoReceive?: boolean, revoke?: boolean): Promise<void>
   sendFiles(peerId: string, paths: string[]): Promise<string>
   decide(id: string, accept: boolean): Promise<void>
   retry(id: string): Promise<string>
@@ -26,11 +57,25 @@ export interface PreviewDesktop {
 }
 
 export const desktop: PreviewDesktop = {
+  startShare: (address, allowHttp, multiple) => invoke('start_share', { address, allowHttp, multiple }),
+  stopShare: () => invoke('stop_share'),
+  shareAdd: (roomId, paths) => invoke('share_add', { roomId, paths }),
+  shareMessage: (roomId, text) => invoke('share_message', { roomId, text }),
+  importProfile: () => invoke('import_profile'),
+  deviceHistory: filters => invoke('device_history', { filters }),
+  openReceivedFolder: () => invoke('open_received_folder'),
+  chooseSearchFolder: () => invoke('choose_search_folder'),
+  setSearchIndex: enabled => invoke('set_search_index', { enabled }),
+  searchLocal: query => invoke('search_local', { query }),
+  selectSearchResult: path => invoke('select_search_result', { path }),
   snapshot: () => invoke('snapshot'),
   rediscover: () => invoke('rediscover'),
   discover: address => invoke('discover', { address }),
   pickFolder: () => invoke('pick_folder'),
   pickFiles: () => invoke('pick_files'),
+  sendText: (peerId, text) => invoke('send_text', { peerId, text }),
+  pair: peerId => invoke('pair', { peerId }),
+  setTrust: (peerId, autoReceive, revoke) => invoke('set_trust', { peerId, autoReceive, revoke }),
   sendFiles: (peerId, paths) => invoke('send_files', { peerId, paths }),
   decide: (id, accept) => invoke('decide', { id, accept }),
   retry: id => invoke('retry', { id }),

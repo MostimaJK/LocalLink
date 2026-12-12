@@ -44,3 +44,9 @@ footer span { display: block }
 @media (prefers-color-scheme: dark) {
   :root { color: #e4ebfa; background: #111725; --panel: #192133; --line: #343e54; --muted: #b2bfda; --accent: #526fe5; --selected: #26365e; --warning: #ffaaa2 }
 }
+
+.offer label { display: block; margin: 6px 0 }
+.offer canvas { display: block; max-width: 100%; image-rendering: pixelated }
+.offer canvas[style*="display: none"] { display: none }
+.offer form, .trust-actions { margin: 8px 0 }
+.transfer-message { flex-basis: 100%; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere }

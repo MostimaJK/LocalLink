@@ -31,11 +31,18 @@ if (process.version !== 'v24.19.0' || nodeHash !== '3602f2bb1a10f2cbab4c36886218
 await add('NODE-LICENSE.txt', path.join(root, 'sidecar/NODE-LICENSE.txt'))
 await add('LocalLink-LICENSE.txt', path.join(root, '../LICENSE'))
 await add('worker.cjs', path.join(root, 'sidecar/worker.cjs'))
+await add('profile.cjs', path.join(root, 'sidecar/profile.cjs'))
 for (const file of ['localsend.js', 'routes.js', 'bandwidth.js', 'receive-file.js']) {
   const relative = 'desktop/src/js/network/' + file
   await add(relative, path.join(root, '..', relative))
 }
-await add('desktop/lib/transfer-staging.js', path.join(root, '../desktop/lib/transfer-staging.js'))
+for (const file of ['transfer-staging.js', 'browser-share.js', 'browser-room.js', 'share-thumbnail.js', 'local-search.cjs', 'bundled-everything.cjs']) {
+  await add('desktop/lib/' + file, path.join(root, '../desktop/lib/', file))
+}
+await addDirectory('desktop/src/browser-share', path.join(root, '../desktop/src/browser-share'))
+for (const folder of ['everything-es', 'everything-engine']) {
+  await addDirectory('desktop/vendor/' + folder, path.join(root, '../desktop/vendor/', folder))
+}
 // Install only production dependencies in a separate lockfile; Vue and build tools stay out of the EXE.
 await addDirectory('node_modules', path.join(root, 'sidecar/node_modules'))
 const archive = zipSync(input, { level: 6 })

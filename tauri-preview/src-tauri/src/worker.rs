@@ -16,7 +16,7 @@ pub struct Worker(Mutex<Result<Process, String>>);
 
 struct Process {
     child: Child,
-    input: BufWriter<ChildStdin>,
+    input: Option<BufWriter<ChildStdin>>,
     responses: mpsc::Receiver<Result<Value, String>>,
     sequence: u64,
 }
@@ -36,10 +36,16 @@ impl Worker {
         }
         process.sequence += 1;
         let id = process.sequence;
-        writeln!(process.input, "{}", json!({ "id": id, "method": method, "args": args }))
-            .and_then(|_| process.input.flush())
+        let input = process.input.as_mut().ok_or("The transfer worker has no input")?;
+        writeln!(input, "{}", json!({ "id": id, "method": method, "args": args }))
+            .and_then(|_| input.flush())
             .map_err(|error| error.to_string())?;
-        let result = match process.responses.recv_timeout(Duration::from_secs(15)) {
+        let timeout = match method {
+            "import_profile" => 300,
+            "search" => 25,
+            _ => 15,
+        };
+        let result = match process.responses.recv_timeout(Duration::from_secs(timeout)) {
             Ok(Ok(response)) if response["id"].as_u64() == Some(id) => response,
             _ => {
                 let message = "The transfer service stopped responding".to_owned();
@@ -95,12 +101,20 @@ impl Process {
                 }
             }
         });
-        Ok(Self { child, input, responses, sequence: 0 })
+        Ok(Self { child, input: Some(input), responses, sequence: 0 })
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
+        drop(self.input.take());
+        for _ in 0..40 {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+                Err(_) => break,
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

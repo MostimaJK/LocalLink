@@ -32,6 +32,7 @@ test('preview worker transfers in both directions with the existing transport', 
     dataDir: original, receiveDir: path.join(original, 'received'),
     port: 0, discovery: false, alias: () => 'Electron test peer',
     accept: async () => allow,
+    pair: async () => true,
     result: row => { if (row.status === 'received') received.push(row); },
   });
   const child = spawn(process.execPath, [path.resolve(__dirname, '../sidecar/worker.cjs'), preview], {
@@ -93,6 +94,69 @@ test('preview worker transfers in both directions with the existing transport', 
     await request('retry', { id: failed.id });
     const retried = await until(() => received.find(row => row.name === 'retry.bin'));
     assert.deepEqual(await fs.readFile(retried.path), sent);
+
+    const pairing = transport.request(previewPeer, 'locallink-pair', { info: transport.info() });
+    pairing.catch(() => {});
+    const pairOffer = await until(async () => (await request('snapshot')).offers.find(item => item.kind === 'pair'));
+    assert.equal(pairOffer.fingerprint, info.fingerprint);
+    await request('decide', { id: pairOffer.id, accept: true });
+    assert.equal((await pairing).paired, true);
+    assert.equal((await request('snapshot')).peers.find(item => item.userId === existingPeerId).trust.paired, true);
+
+    await request('send_text', { peerId: existingPeerId, text: 'LocalLink 文字傳輸' });
+    assert.ok(await until(() => received.find(item => item.text === 'LocalLink 文字傳輸')));
+    await request('set_trust', { peerId: existingPeerId, autoReceive: true });
+    await transport.sendMessage(previewPeer.id, 'Auto-receive approved');
+    assert.ok((await request('snapshot')).transfers.some(item => item.text === 'Auto-receive approved'));
+    await request('set_trust', { peerId: existingPeerId, revoke: true });
+    const confirmation = transport.sendMessage(previewPeer.id, 'Confirmation required after revoking trust');
+    confirmation.catch(() => {});
+    const textOffer = await until(async () => (await request('snapshot')).offers.find(item => item.kind === 'receive'));
+    await request('decide', { id: textOffer.id, accept: false });
+    await assert.rejects(confirmation, /403/);
+
+    const sharing = await request('start_share', { address: '127.0.0.1', allowHttp: true, multiple: false });
+    const origin = new URL(sharing.share.url).origin;
+    const paired = await fetch(sharing.share.url + 'pair', {
+      method: 'POST',
+      headers: { Origin: origin, 'X-Pair-Code': sharing.share.code },
+    });
+    assert.equal(paired.status, 204);
+    const auth = { Origin: origin, Cookie: paired.headers.get('set-cookie').split(';')[0] };
+    const phoneBytes = Buffer.from([0, 2, 255]);
+    const pendingUpload = fetch(sharing.share.url + 'offer', {
+      method: 'POST', headers: auth, body: JSON.stringify([{ name: 'phone.bin', size: phoneBytes.length }]),
+    });
+    const browserOffer = await until(async () => (await request('snapshot')).offers.find(item => item.kind === 'receive'));
+    await request('decide', { id: browserOffer.id, accept: true });
+    const response = await pendingUpload;
+    assert.equal(response.status, 200);
+    const [token] = await response.json();
+    const uploaded = await fetch(sharing.share.url + 'upload', {
+      method: 'POST',
+      headers: { ...auth, 'X-File-Name': 'phone.bin', 'X-File-Size': phoneBytes.length, 'X-Upload-Token': token },
+      body: phoneBytes,
+    });
+    assert.equal(uploaded.status, 201);
+    assert.deepEqual(await fs.readFile(path.join(state.receiveDir, 'phone.bin')), phoneBytes);
+    assert.equal((await request('stop_share')).share, null);
+
+    await request('search_folder', { path: state.receiveDir });
+    await request('search_index', { enabled: false });
+    const search = await request('search', { query: 'phone.bin' });
+    assert.equal(search.results.length, 1);
+    const authorized = await request('authorize_search_result', { path: search.results[0].path });
+    assert.equal(authorized, path.join(state.receiveDir, 'phone.bin'));
+
+    const counts = await request('device_history', { peerId: existingPeerId });
+    assert.ok(counts.incoming > 0 && counts.outgoing > 0);
+    const stale = await request('device_history', { peerId: existingPeerId, expected: { ...counts, total: counts.total + 1 } });
+    assert.equal(stale.changed, true);
+    assert.deepEqual(await request('device_history', { peerId: existingPeerId }), counts);
+    const deleted = await request('device_history', { peerId: existingPeerId, expected: counts });
+    assert.equal(deleted.deleted, counts.total);
+    assert.equal((await request('device_history', { peerId: existingPeerId })).total, 0);
+    assert.deepEqual(await fs.readFile(path.join(state.receiveDir, 'from-electron.bin')), returning);
   } finally {
     transport.stop();
     child.stdin.end();
