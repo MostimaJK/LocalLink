@@ -1,6 +1,5 @@
 const {test,expect}=require('@playwright/test');
 const {tmpUserDataDir,launchApp}=require('./helpers');
-const path=require('path');
 
 test('ordinary keys and shortcut sequences preserve the native LocalLink title',async()=>{
  const {app,page}=await launchApp(tmpUserDataDir('window-title'),[],{keepBootState:true});
@@ -24,7 +23,7 @@ test('rounded menus support keyboard, dismissal, short windows and modal close',
   await trigger.click();
   await expect(page.getByRole('listbox')).toBeVisible();
   await expect(page.getByRole('option',{name:'繁體中文'})).toHaveAttribute('aria-selected','true');
-  await page.screenshot({path:path.resolve('../artifacts/settings-menu-dark.png')});
+  await page.screenshot({path:test.info().outputPath('settings-menu-dark.png')});
   await trigger.press('ArrowDown');
   expect(await page.evaluate(()=>window.I18n.locale)).toBe('zh-Hant');
   await trigger.press('Escape');
@@ -58,7 +57,7 @@ test('rounded menus support keyboard, dismissal, short windows and modal close',
   await expect(page.locator('html')).not.toHaveClass(/theme-transitioning/);
   await page.locator('.settings-tab[data-tab="account"]').click();
   await trigger.click();
-  await page.screenshot({path:path.resolve('../artifacts/settings-menu-light.png')});
+  await page.screenshot({path:test.info().outputPath('settings-menu-light.png')});
   await trigger.press('Escape');
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(900,600));
   await trigger.click();
@@ -91,7 +90,7 @@ test('caption buttons minimize, maximize, restore and close with correct small g
   await app.evaluate(({BrowserWindow})=>{const win=BrowserWindow.getAllWindows()[0];win.restore();win.show();});
   await page.locator('#btn-close').hover();
   await expect(page.locator('#btn-close')).toHaveCSS('background-color','rgb(196, 43, 28)');
-  await page.screenshot({path:path.resolve('../artifacts/window-chrome-refined.png')});
+  await page.screenshot({path:test.info().outputPath('window-chrome-refined.png')});
   const exit=app.waitForEvent('close');
   await page.locator('#btn-close').click();await exit;closed=true;
   await expect.poll(()=>process.exitCode).not.toBeNull();

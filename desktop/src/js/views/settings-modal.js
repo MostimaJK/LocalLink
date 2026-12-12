@@ -248,7 +248,7 @@ window.SettingsModal = {
     background.onchange = () => window.orbitAPI.dbSetSetting('locallink.runInBackground', background.checked);
     if(window.orbitAPI.platform==='win32'){
       const row=document.createElement('label'),box=document.createElement('input');
-      row.className='ll-setting-row';box.type='checkbox';box.id='ll-login-start';box.disabled=true;
+      row.className='ll-setting-row';box.type='checkbox';box.id='ll-login-start';box.className='ll-switch';box.setAttribute('role','switch');box.disabled=true;
       row.append(t('系統啟動時執行','系统启动时运行','Run at sign-in'),box);
       behavior.querySelector('.ll-settings-card-body').prepend(row);
       const refresh=async value=>{
@@ -303,7 +303,7 @@ window.SettingsModal = {
       if(window.orbitAPI.platform==='win32'){
         const card=document.createElement('section');card.className='ll-settings-card';
         card.innerHTML=`<div class="ll-settings-card-body">
-          <label class="ll-setting-row">${t('以系統管理員身分啟動','以管理员身份启动','Launch as administrator')}<input type="checkbox" id="ll-admin-launch" disabled></label>
+          <label class="ll-setting-row">${t('以系統管理員身分啟動','以管理员身份启动','Launch as administrator')}<input type="checkbox" class="ll-switch" role="switch" id="ll-admin-launch" disabled></label>
           <p class="ll-settings-copy" role="status"></p></div>`;
         content.append(card);
         const input=card.querySelector('input'),status=card.querySelector('[role=status]');

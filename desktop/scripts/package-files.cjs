@@ -3,6 +3,8 @@
 const common = [
   "**/*",
   "!dist/**",
+  "!RUST-NOTICES.txt",
+
   "!vendor/everything-es/**",
   "!vendor/everything-engine/**",
   "!.agent/**",
@@ -33,7 +35,7 @@ const common = [
 // better-sqlite3 resolves its prebuild by OS and CPU, and by libc on Linux.
 // Its compiled build/Release fallback and JavaScript API are also retained.
 function files(binding) {
-  return [...common, `!node_modules/better-sqlite3/prebuilds/!(${binding}).node`];
+  return [...common, binding.startsWith("win32") ? `!lib/transfer-!(${binding}).node` : "!lib/transfer-*.node", `!node_modules/better-sqlite3/prebuilds/!(${binding}).node`];
 }
 
 module.exports = {

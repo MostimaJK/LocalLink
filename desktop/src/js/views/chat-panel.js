@@ -8,6 +8,18 @@
    Every file send died there — which is why attaching anything produced no message. */
 var CHUNK_SIZE = 64 * 1024; // 64 KB
 
+// Older system WebViews may lack typed-array Base64. Keep intermediate
+// strings small and align non-final segments to triples to avoid padding.
+function encodeAttachmentBytes(bytes) {
+  if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
+  const parts = [];
+  const step = 3 * 2048;
+  for (let i = 0; i < bytes.length; i += step) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + step))));
+  }
+  return parts.join('');
+}
+
 /* ---- Slash Command Registry (mirrors mobile/src/js/app.js:14-26) ---- */
 var CHAT_COMMANDS = [
   { name: '/help', desc: 'Show all available commands', usage: '/help', handler: 'help' },
@@ -3358,12 +3370,8 @@ window.ChatPanel = {
         } else if (fileData) {
           // Small file: inline as base64 data URL in MESSAGE payload
           var bytes = new Uint8Array(fileData);
-          var binary = '';
-          for (var b = 0; b < bytes.byteLength; b++) {
-            binary += String.fromCharCode(bytes[b]);
-          }
           var mimeType = s.file ? s.file.type : (s.type === 'image' ? 'image/png' : (s.type === 'audio' ? 'audio/mpeg' : 'application/octet-stream'));
-          var dataUrl = 'data:' + mimeType + ';base64,' + btoa(binary);
+          var dataUrl = 'data:' + mimeType + ';base64,' + encodeAttachmentBytes(bytes);
           // Use blob URL for local display (CSP allows blob: in media-src)
           if (s.type === 'audio' || s.type === 'video') {
             att.url = URL.createObjectURL(new Blob([fileData], { type: mimeType }));
@@ -3713,12 +3721,7 @@ window.ChatPanel = {
 
       var start = ci * CHUNK_SIZE;
       var end = Math.min(start + CHUNK_SIZE, fileData.byteLength);
-      var chunkBytes = new Uint8Array(fileData.slice(start, end));
-      var chunkBinary = '';
-      for (var cb = 0; cb < chunkBytes.byteLength; cb++) {
-        chunkBinary += String.fromCharCode(chunkBytes[cb]);
-      }
-      var chunkBase64 = btoa(chunkBinary);
+      var chunkBase64 = encodeAttachmentBytes(new Uint8Array(fileData, start, end - start));
 
       this._sendToRecipients(session.recipients, window.Protocol.Types.FILE_CHUNK, {
         fileId: fileId,
@@ -3726,8 +3729,10 @@ window.ChatPanel = {
         data: chunkBase64
       });
 
-      // Report progress
-      if (window.store) {
+      // Keep the first and last events even for very short transfers.
+      var now = performance.now();
+      if (window.store && (session.lastProgress == null || now - session.lastProgress >= 200 || ci + 1 === totalChunks)) {
+        session.lastProgress = now;
         var cp = window.store.getState().transferProgress || {};
         var updated = {};
         updated[fileId] = { received: ci + 1, total: totalChunks, name: session.name, isSending: true };

@@ -784,14 +784,17 @@ window.SidebarMiddle = {
       favorites: known.filter(f => devices.isFavorite(f)),
       history: known
     };
-    let html = '<div style="padding:0 16px 12px;display:flex;gap:6px;flex-wrap:wrap">';
+    let html = '<div class="ll-scopes">';
     [['nearby',window.I18n.t('s12')],['favorites',window.I18n.t('s13')],['history',window.LocalSendPanel.text('全部裝置','全部设备','All devices')]].forEach(([id, label]) => {
       html += '<button data-device-scope="' + id + '" aria-pressed="' + (scope === id) + '" style="padding:7px 10px;border-radius:8px;border:1px solid var(--border-subtle);color:var(--text-primary);background:' + (scope === id ? 'var(--bg-hover)' : 'transparent') + '">' + label + ' ' + (sets[id].length+(id==='favorites'?0:window.BrowserGroup?.count()||0)) + '</button>';
     });
-    html += '</div><p id="ll-device-refresh-status" role="status" class="ll-device-refresh-status" hidden></p><div style="padding:0 16px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px"><button id="btn-add-friend" style="color:var(--accent-primary)"><span data-i18n="s15">连接设备</span></button><button id="btn-all-friends" style="color:var(--text-muted)"><span data-i18n="s16">全部记录</span></button><button type="button" data-phone-share class="ll-device-refresh"><i data-lucide="qr-code" aria-hidden="true"></i></button><button type="button" data-device-refresh class="ll-device-refresh"><i data-lucide="refresh-cw"></i></button></div>';
+    html += '</div><p id="ll-device-refresh-status" role="status" class="ll-device-refresh-status" hidden></p><div class="ll-side-tools"><button id="btn-add-friend" style="color:var(--accent-primary)"><span data-i18n="s15">连接设备</span></button><button id="btn-all-friends" style="color:var(--text-muted)"><span data-i18n="s16">全部记录</span></button><button type="button" data-phone-share class="ll-device-refresh"><i data-lucide="qr-code" aria-hidden="true"></i></button><button type="button" data-device-refresh class="ll-device-refresh"><i data-lucide="refresh-cw"></i></button></div>';
     const hint = {nearby:window.I18n.t('s38'), favorites:window.I18n.t('s39'), history:window.I18n.t('s40')};
-    html += '<p style="padding:0 16px 12px;font-size:12px;color:var(--text-muted);line-height:1.6">' + hint[scope] + '</p>';
-    const query = (this.container.querySelector('.search-input').value || '').toLowerCase();
+    html += '<p class="ll-device-hint">' + hint[scope] + '</p>';
+    const search=this.container.querySelector('.search-input');
+    search.placeholder=window.LocalSendPanel.text('搜尋裝置或檔案','搜索设备或文件','Search devices or files');
+    search.setAttribute('aria-label',search.placeholder);
+    const query = (search.value || '').toLowerCase();
     const matchedPeers=new Set(query?window.orbitAPI.sendSync('locallink-list-transfers',{query,limit:1000}).map(r=>r.peerId):[]);
     const rows = sets[scope].filter(f => (devices.name(f) + ' ' + f.username).toLowerCase().includes(query)||matchedPeers.has(f.userId));
     rows.forEach(friend => {
@@ -800,6 +803,20 @@ window.SidebarMiddle = {
     if (!rows.length && !(scope!=='favorites' && window.BrowserGroup?.count())) html += '<div style="padding:24px 16px;color:var(--text-muted);font-size:13px">' + (query ? window.I18n.t('s41') : scope === 'nearby' ? window.I18n.t('s44') : scope === 'favorites' ? window.I18n.t('s43') : window.I18n.t('s42')) + '</div>';
     listContainer.innerHTML = html;
     lucide.createIcons({root:listContainer});
+    listContainer.querySelectorAll('.ll-device-row').forEach((row,index)=>{
+      const peer=rows[index],panel=window.LocalSendPanel;
+      if(!peer.userId.startsWith('localsend:'))return;
+      const fav=row.querySelector('[data-favorite-id]');
+      fav.setAttribute('aria-label',devices.isFavorite(peer)?panel.text('取消收藏','取消收藏','Remove favorite'):panel.text('收藏裝置','收藏设备','Add favorite'));
+      panel.bindFileDrop(row,()=>devices.isNearby(peer)||peer.manualEndpoint===true,paths=>{
+        if(!paths.length)return;
+        const previous=panel.droppedFiles.get(peer.userId)||[];
+        const existing=new Set(previous.map(item=>typeof item==='string'?item:item.path));
+        panel.droppedFiles.set(peer.userId,[...previous,...new Set(paths.filter(path=>!existing.has(path)))]);
+        if(window.store.getState().activeChatId===peer.userId)panel.render(peer,window.ChatPanel.container);
+        else row.querySelector('.list-row')?.click();
+      });
+    });
     window.BrowserGroup?.sidebar(listContainer,scope,query);
     const shareButton = listContainer.querySelector('[data-phone-share]');
     shareButton.title = window.I18n.t('s22');

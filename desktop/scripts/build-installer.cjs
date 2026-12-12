@@ -10,7 +10,7 @@ const both=process.argv.includes('--both');
 const verification=process.argv.includes('--verification');
 const output=process.env.LOCALLINK_BUILD_OUTPUT || (both?'dist/windows':verification?'dist/verification':portable?'dist/portable':'dist/installer');
 const config={electronDist:path.resolve('node_modules/electron/dist'),npmRebuild:false,win:{signExecutable:false},directories:{output},nsis:{artifactName:'LocalLink-Setup-${version}.exe',deleteAppDataOnUninstall:false,runAfterFinish:false}};
-if(portable||both)config.portable={artifactName:process.env.LOCALLINK_PORTABLE_NAME||'LocalLink-${version}-Portable.exe',useZip:true};
+if(portable||both)config.portable={artifactName:process.env.LOCALLINK_PORTABLE_NAME||'LocalLink-${version}-Portable.exe',useZip:false};
 if(verification){
  config.appId='dev.locallink.install-verification';config.productName='LocalLink Verification';
  config.extraMetadata={version:version||'1.0.0'};

@@ -1,22 +1,24 @@
 {
   "name": "orbit-beta",
-  "version": "1.2.3",
+  "version": "1.2.5",
   "description": "LocalLink device-to-device file transfer",
   "author": "LocalLink contributors",
   "main": "main.js",
   "scripts": {
+    "build:native": "node scripts/build-native.cjs",
     "start": "electron .",
-    "build:win": "electron-builder --win --publish never",
+    "build:win": "npm run build:native && electron-builder --win --publish never",
     "build:mac": "electron-builder --mac --publish never",
     "build:linux": "electron-builder --linux --publish never",
     "build:all": "electron-builder --win --mac --linux --publish never",
     "test": "playwright test",
     "test:sharded": "playwright test --shard=1/2 && playwright test --shard=2/2",
-    "build:win:local": "node scripts/build-windows-local.cjs",
+    "build:win:local": "npm run build:native && node scripts/build-windows-local.cjs",
     "test:transfers": "node tests/localsend-protocol.test.js && node tests/localsend-tasks.test.js && node tests/discovery-recovery.test.js",
-    "build:win:installer": "node scripts/build-installer.cjs",
-    "build:win:portable": "node scripts/build-installer.cjs --portable",
-    "build:win:both": "node scripts/build-installer.cjs --both",
+    "build:win:installer": "npm run build:native && node scripts/build-installer.cjs",
+    "build:win:portable": "npm run build:native && node scripts/build-installer.cjs --portable",
+    "build:win:both": "npm run build:native && node scripts/build-installer.cjs --both",
+    "test:native": "cargo test --locked --manifest-path ../native/transfer-core/Cargo.toml && node tests/native-digest.cjs rust && node tests/upload-reader.test.cjs",
     "test:windows:preflight": "node tests/browser-share.test.cjs && node tests/receive-file.test.cjs && node tests/folder-preparation.test.cjs && node tests/preview-cache.test.cjs && node tests/discovery-recovery.test.js && node tests/update-restart.test.cjs",
     "test:release": "node --test tests/local-search.test.cjs tests/inbox-mcp.test.cjs tests/multiroute.test.cjs && node tests/adapters.test.js && node tests/bandwidth.test.js && node tests/localsend-protocol.test.js && node tests/localsend-tasks.test.js && node tests/localsend-bandwidth.test.js && node tests/round3.test.cjs && node tests/communications.test.cjs && node scripts/test-storage.cjs && playwright test tests/e2e/agent-routes.spec.js tests/e2e/device-trust.spec.js tests/e2e/network-adapters.spec.js tests/e2e/general-settings.spec.js tests/e2e/language.spec.js tests/e2e/localsend.spec.js tests/e2e/transfer-workflow.spec.js tests/e2e/transfer-controls.spec.js tests/e2e/transfer-center.spec.js tests/e2e/context-language.spec.js tests/e2e/desktop-chrome.spec.js tests/e2e/device-browser.spec.js tests/e2e/locallink-devices.spec.js --workers=1"
   },
@@ -35,7 +37,7 @@
     "selfsigned": "5.5.0",
     "sharp": "0.35.5",
     "uuid": "^14.0.0",
-    "ws": "^8.21.0"
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@capacitor/android": "8.6.2",
@@ -47,6 +49,6 @@
   },
   "productName": "LocalLink",
   "overrides": {
-    "minimatch": "11.0.1"
+    "minimatch": "11.0.12"
   }
 }

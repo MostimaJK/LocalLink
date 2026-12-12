@@ -173,11 +173,16 @@ window.LocalLinkDevices = {
     window.LocalLinkSelect.enhance(select.parentElement);
     const routes=id?await window.orbitAPI.invoke('locallink-routes',id):[];
     if(select.dataset.peer!==id)return;
-    select.replaceChildren(new Option('自动（'+(routes[0]?.label||'系统路由')+'）',''));
+    const t=window.LocalSendPanel.text;
+    const auto=t('自動','自动','Auto');
+    const route=routes[0]?.label||t('系統路由','系统路由','System route');
+    select.replaceChildren(new Option(select.id==='device-transfer-route'?auto:auto+' · '+route,''));
+    select.dataset.autoLabel=auto+' · '+route;
     for(const r of routes)if(!Array.from(select.options).some(o=>o.value===r.key))
       select.add(new Option(r.label+' · '+r.ip+(r.speed?' · '+r.speed/1e9+' Gbps':''),r.key));
-    if(pref&&!routes.some(r=>r.key===pref))select.add(new Option(pref+'（离线）',pref));
+    if(pref&&!routes.some(r=>r.key===pref))select.add(new Option(pref+t('（離線）','（离线）',' (offline)'),pref));
     select.value=pref;
+    if(select.id==='device-transfer-route')select.parentElement.title=pref?select.selectedOptions[0]?.textContent||pref:select.dataset.autoLabel;
   },
   deleteHistory(peer,feedback){
     const t=window.LocalSendPanel.text;

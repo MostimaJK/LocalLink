@@ -1,0 +1,196 @@
+/* LocalLink desktop. Keep system CJK glyphs and other installed themes. */
+@font-face {
+  font-family:"LocalLink Sans";
+  src:url("../fonts/google-sans/latin.woff2") format("woff2");
+  font-weight:400 700;
+  font-display:swap;
+}
+html:root {
+  --font-body:"LocalLink Sans","Segoe UI Variable","Segoe UI","PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",system-ui,sans-serif;
+  --font-display:var(--font-body);
+  --font-mono:ui-monospace,Consolas,monospace;
+  --ll-control:10px;
+  --ll-field:12px;
+  --ll-card:18px;
+  --ll-panel:24px;
+  --ll-button:var(--accent-primary);
+  --ll-key:color-mix(in srgb,var(--accent-primary) 72%,var(--text-primary));
+  --ll-wash:color-mix(in srgb,var(--accent-primary) 11%,var(--bg-surface));
+  --ll-depth:0 14px 46px #0002,0 3px 10px #0000000b;
+}
+html:root[data-theme="light"] {
+  --bg-base:#f6f8fc; --bg-surface:#fff; --bg-sidebar:#edf1f8;
+  --bg-hover:#edf1f7; --bg-active:#e1e8f4;
+  --text-primary:#172338; --text-secondary:#53637b; --text-muted:#66758c;
+  --accent-primary:#265fd6; --accent-soft:#dfebff; --accent-danger:#bd3146;
+  --accent-success:#14734c; --presence-online:#179960; --border-subtle:#20375d18;
+}
+html:root[data-theme="dark"] {
+  --bg-base:#111318; --bg-sidebar:#14171e; --bg-surface:#1b1e25;
+  --bg-hover:#272c36; --bg-active:#313947;
+  --text-primary:#f1f4fa; --text-secondary:#b8c1d1; --text-muted:#939fb4;
+  --accent-primary:#78aaff; --accent-soft:#223858; --accent-danger:#ff8594;
+  --accent-success:#62d6a3; --presence-online:#4edb99; --border-subtle:#d6e2ff18;
+  --ll-button:#2663d7; --ll-depth:0 18px 54px #0005,0 3px 10px #0002;
+}
+body,button,input,textarea,select {font-family:var(--font-body)}
+:is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container,dialog) :is(button,input,textarea,select) {font-family:var(--font-body)}
+:is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container,dialog) button:focus-visible,
+#ll-center-search:focus-visible {outline:2px solid var(--accent-primary);outline-offset:2px}
+:is(.ll-select-menu,.ll-select-trigger,.ll-device-row,.ll-scopes,.ll-draft-bubble,
+.ll-compose-wrapper,.ll-receipt-card,.ll-center-card,.ll-settings-card,.ll-history-dialog,.ll-connect-dialog,
+.ll-field,.ll-center-preview,.ll-image-preview,.ll-home-actions button,.ll-icon-button,.ll-header-folder,
+.ll-device-refresh,.ll-send,.ll-select-option,.ll-receipt-actions button,.settings-tab,
+#settings-overlay>div:first-child,#settings-content input:not([type=checkbox]),#device-details-dialog,#ll-trusted-dialog,
+#ll-center-search,#middle-sidebar-container .search-input,.context-menu,.ll-scopes button) {corner-shape:squircle}
+.ll-select-menu,.context-menu {border-radius:16px;box-shadow:var(--ll-depth)}
+.ll-icon-button,.ll-header-folder,.ll-device-refresh,.ll-send,.ll-receipt-actions button,.ll-select-option,
+.ll-primary-button,.ll-device-actions button,#settings-content button:not(.ll-switch):not([role=switch]):not(.ll-dialog-close) {border-radius:var(--ll-control)}
+.ll-field,.ll-select-trigger,#ll-center-search,#middle-sidebar-container .search-input,
+.ll-connect-dialog input:not([type=checkbox]),#settings-content input:is([type=text],[type=search]) {border-radius:var(--ll-field)}
+.ll-home-actions #home-connect-device,.ll-send,.ll-primary-button,.ll-receipt-actions .ll-receipt-accept,
+.ll-draft-row .ll-draft-confirm {background:var(--ll-button);color:white}
+.ll-home-actions button {border-radius:14px;font-weight:600}
+.ll-switch:checked {background:var(--ll-button)}
+.ll-center h2,.ll-about-brand h2 {font-size:24px;letter-spacing:-.025em;font-weight:650}
+.ll-center-card,.ll-settings-card,.ll-receipt-card {border-radius:var(--ll-card)}
+.ll-center-card {padding:16px 20px}
+.ll-center-content strong {font-size:14px;font-weight:600;line-height:1.45}
+.ll-center-content p,.ll-settings-copy {font-size:13px;line-height:1.5}
+.ll-device-row {border-radius:14px;margin-block:3px}
+.ll-device-row.is-selected,.ll-device-row.is-selected:hover {background:var(--ll-wash);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-primary) 17%,transparent)}
+.ll-device-row [data-favorite-id][aria-pressed=false]:not(:hover) {color:var(--text-muted)!important}
+.ll-scopes {display:flex;align-items:stretch;padding:3px;margin:0 12px 12px;background:color-mix(in srgb,var(--text-primary) 6%,transparent);border-radius:14px;gap:2px}
+.ll-scopes button[data-device-scope] {flex:1 1 auto;min-width:0;font-size:12px;line-height:1.35;padding:7px 3px!important;border:0!important;color:var(--text-secondary)!important;font-weight:500}
+.ll-scopes button[aria-pressed=true] {background:var(--bg-surface)!important;color:var(--ll-key)!important;box-shadow:0 1px 4px #08142a18;font-weight:650}
+.ll-side-tools {display:flex;align-items:center;justify-content:space-between;padding:0 14px 12px;gap:6px;font-size:13px}
+.ll-side-tools button {font-size:inherit;font-weight:550}
+.ll-device-hint {margin:0;padding:0 16px 12px;color:var(--text-muted);font-size:12px;line-height:1.6}
+#friends-list-container:has(.ll-device-row) .ll-device-hint {display:none}
+.ll-device-row .list-row[data-id^="localsend:"] {--presence-offline:var(--text-muted)}
+.ll-chat-header .ll-presence:not(.online) {background:var(--text-muted)}
+.ll-chat-header {gap:10px;height:72px;padding-inline:24px}
+.ll-chat-header .ll-device-icon {background:var(--ll-wash);color:var(--ll-key);border-radius:14px;corner-shape:squircle}
+.ll-chat-header .ll-peer-heading h2 {font-size:16px;font-weight:650}
+.ll-header-route {min-width:0;max-width:min(27%,220px)}
+.ll-header-route .ll-select,.ll-header-route .ll-select-trigger {max-width:100%;min-width:0}
+.ll-header-route .ll-select-trigger:not(:hover):not([aria-expanded=true]),.ll-header-folder:not(:hover) {background:transparent;color:var(--text-secondary);border-color:transparent}
+#ll-find[aria-expanded=true] {background:var(--ll-wash);color:var(--ll-key)}
+#ll-find-bar:not([hidden]) {display:flex;align-items:center;gap:10px;margin:10px 24px 0;padding:2px 6px 2px 14px;border-radius:12px;background:var(--bg-surface);color:var(--text-muted);border:1px solid var(--border-subtle);font-size:13px}
+#ll-find-bar:focus-within,.ll-compose-wrapper:focus-within {border-color:color-mix(in srgb,var(--accent-primary) 65%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-primary) 9%,transparent)}
+#ll-find-bar>svg {width:17px;flex:none}
+#ll-find-bar input {min-width:0;flex:1;font-size:14px}
+#ll-find-bar button {height:30px;width:30px}
+#ll-find-bar button svg {width:16px}
+.ll-conversation {position:relative}
+.ll-conversation.ll-drop-ready::after {content:attr(data-drop-label);position:absolute;inset:16px;z-index:12;display:grid;place-items:center;pointer-events:none;border:2px dashed var(--accent-primary);border-radius:24px;color:var(--ll-key);font-size:18px;font-weight:600;overflow-wrap:anywhere;padding:20px;text-align:center;background:color-mix(in srgb,var(--bg-surface) 94%,transparent)}
+.ll-conversation.ll-drop-ready {outline:none}
+.ll-device-row.ll-drop-ready {background:var(--ll-wash);outline-offset:-2px}
+.ll-draft-bubble {border-radius:18px 18px 7px 18px;padding:12px}
+.ll-file-actions [data-trash-image]:hover {color:var(--accent-danger)}
+.ll-file-state svg {flex-shrink:0}
+.ll-transfer:is([data-status=delivered],[data-status=received]) .ll-file-state svg {color:var(--accent-success)}
+.ll-active-transfer-details {flex-wrap:wrap;row-gap:4px}
+.ll-progress-metrics,.ll-file-copy>span,.ll-message-meta,.ll-center-content,.ll-scopes {font-variant-numeric:tabular-nums}
+.ll-progress-metrics {font-size:12px;line-height:1.6;color:var(--text-secondary);white-space:normal}
+.ll-progress progress,.ll-center-content progress {display:block;height:5px;border:0;appearance:none;border-radius:10px;overflow:hidden}
+:is(.ll-progress,.ll-center-content) progress::-webkit-progress-bar {background:color-mix(in srgb,var(--text-secondary) 16%,transparent)}
+:is(.ll-progress,.ll-center-content) progress::-webkit-progress-value {background:linear-gradient(95deg,var(--ll-button),#249fc2);border-radius:10px}
+.ll-compose-wrapper {border-radius:20px;gap:8px;box-shadow:0 2px 8px #08112908}
+.ll-receipt-card.ll-large-receipt {background:var(--bg-surface);border:1px solid var(--border-strong);border-radius:18px;color:var(--text-primary)}
+.ll-large-receipt .ll-receipt-actions .ll-receipt-reject {background:var(--bg-hover);border-color:var(--border-subtle);color:var(--text-primary)}
+#settings-overlay>div:first-child {border-radius:28px!important;box-shadow:var(--ll-depth)!important}
+#settings-overlay .settings-tab {border-radius:12px!important}
+#settings-content .ll-settings-card {background:color-mix(in srgb,var(--bg-surface) 92%,var(--text-primary) 8%);border:1px solid var(--border-subtle)}
+#settings-content .ll-settings-card-head {background:transparent;border-bottom:1px solid var(--border-subtle);color:var(--text-primary);font-size:14px;padding:14px 18px}
+#settings-content .ll-settings-card-head svg {color:var(--accent-primary)}
+#settings-content .ll-settings-card-body {padding:16px 18px}
+#settings-content .ll-setting-row {gap:14px}
+#settings-content .ll-setting-label {font-size:14px}
+:is(dialog.ll-connect-dialog,dialog.ll-history-dialog,#device-details-dialog,#ll-trusted-dialog) {border-radius:var(--ll-panel)!important;box-shadow:var(--ll-depth)}
+@media(max-width:1060px){
+ .ll-chat-header {padding-inline:16px;gap:6px}
+ .ll-header-folder span {display:none}
+ .ll-chat-header .ll-header-folder {width:36px;justify-content:center;padding:0}
+ .ll-header-route {max-width:22%}
+}
+@media(prefers-reduced-motion:no-preference){
+ :is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container) button:not(.ll-switch) {transition:background-color 120ms,color 120ms,border-color 120ms,scale 90ms}
+ :is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container) button:enabled:active {scale:.98}
+ .ll-device-row,.ll-compose-wrapper {transition:background-color 140ms,border-color 140ms,box-shadow 140ms}
+ #ll-find-bar.ll-enter,.ll-receipt-card,.ll-draft-row.ll-enter {animation:ll-enter .16s ease-out}
+ @keyframes ll-enter {from{opacity:0;translate:0 3px}to{opacity:1;translate:0 0}}
+}
+
+.ll-find-hit .ll-bubble {outline:2px solid var(--accent-primary);outline-offset:3px}
+#ll-find-bar button:disabled {opacity:.35;cursor:default}
+#ll-find-bar [role=status] {font-variant-numeric:tabular-nums;white-space:nowrap}
+#settings-content .ll-settings-card:has(#interface-language):has(+.ll-settings-card #ll-admin-launch) {
+  margin-bottom:0;border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom:0;
+}
+#settings-content .ll-settings-card:has(#interface-language)+.ll-settings-card:has(#ll-admin-launch) {
+  border-top-left-radius:0;border-top-right-radius:0;
+}
+#settings-content .ll-settings-card:has(#interface-language) label {font-weight:500;font-size:14px}
+#settings-content .ll-settings-card:has(#ll-admin-launch) .ll-setting-row {font-size:14px;font-weight:500}
+#settings-content input.ll-switch[type=checkbox] {
+  appearance:none!important;width:40px!important;height:24px!important;min-width:40px;
+  border:none!important;border-radius:99px!important;background:var(--border-strong)!important;
+}
+#settings-content input.ll-switch[type=checkbox]:checked {background:var(--ll-button)!important}
+#settings-content input.ll-switch[type=checkbox]::after {content:""!important;inset:3px auto auto 3px;border:0;background:white;border-radius:50%;width:18px;height:18px;box-shadow:0 1px 3px #0003}
+#settings-content input.ll-switch[type=checkbox]::before {content:none!important}
+#settings-content input.ll-switch:checked::after {transform:translateX(16px)}
+#settings-overlay #btn-close-settings:focus-visible {outline-width:1px}
+html[data-theme=light] #settings-content .ll-settings-card {background:#f7f9fc}
+html[data-theme=light] #settings-content :is(.ll-field,.ll-select-trigger) {background:white}
+html[data-theme=dark] #settings-content .ll-settings-card {background:#21252e}
+#settings-overlay .settings-tab.active {color:var(--ll-key)!important;font-weight:600!important}
+.ll-chat-header .ll-header-folder {flex-shrink:0}
+/* System CJK faces follow the UI language. Apple fonts are never redistributed. */
+html:root {
+  --ll-han:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC";
+  --font-body:"LocalLink Sans",var(--ll-han),system-ui,sans-serif;
+}
+html:root:lang(zh-Hant),html:root:lang(zh-TW) {
+  --ll-han:"PingFang TC","Microsoft JhengHei UI","Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC";
+}
+html:root:lang(en) {--ll-han:"Segoe UI Variable","Segoe UI",system-ui}
+
+/* Original conversation geometry. Direction is conveyed by alignment and shape. */
+html:root[data-theme=dark] {
+  --ll-button:#1949be;
+  --accent-primary:#78a6ff;
+  --accent-soft:#1b305c;
+  --bg-base:#101114;
+}
+html:root[data-theme=light] {
+  --ll-button:#103cad;
+  --accent-primary:#103cad;
+  --accent-soft:#e2e9ff;
+}
+html[data-theme=dark] .ll-transfer .ll-bubble {
+  background:#1c1c1e;
+  border-color:#ffffff12;
+  --bg-hover:#2b2b2e;
+}
+html[data-theme=dark] .ll-outgoing .ll-bubble {
+  background:#252528;
+  border-color:#ffffff17;
+  --bg-hover:#303034;
+}
+html[data-theme=light] .ll-transfer .ll-bubble {
+  background:#fff;
+  border-color:#00000012;
+  --bg-hover:#f0f0f2;
+}
+html[data-theme=light] .ll-outgoing .ll-bubble {
+  background:#ededf0;
+  border-color:#00000014;
+  --bg-hover:#f9f9fa;
+}
+.ll-transfer.ll-joined-below {margin-bottom:4px}
+.ll-joined-below .ll-message-meta {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+.ll-outgoing.ll-joined-above .ll-bubble {border-top-right-radius:5px}
+.ll-incoming.ll-joined-below .ll-bubble {border-bottom-left-radius:5px}
+#settings-content input:is([type=range],[type=radio]) {accent-color:var(--ll-button)}

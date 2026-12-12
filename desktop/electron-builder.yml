@@ -5,6 +5,8 @@ directories:
   output: dist/
 
 publish: null
+asarUnpack:
+  - "lib/transfer-*.node"
 
 # Chromium UI resources. LocalLink's own translations are managed separately.
 electronLanguages:
@@ -28,10 +30,13 @@ extraResources:
     filter:
       - "**/*"
       - "!ui/profile-frames.js"
+      - "!sounds/Call-ring-[234].mp3"
 
 # --- Windows ---
 win:
   extraResources:
+    - from: RUST-NOTICES.txt
+      to: licenses/RUST-NOTICES.txt
     - from: vendor/everything-engine
       to: vendor/everything-engine
     - from: vendor/everything-es
@@ -45,7 +50,7 @@ win:
 
 portable:
   artifactName: "LocalLink-${version}-Portable.exe"
-  useZip: true
+  useZip: false
 
 nsis:
   artifactName: "LocalLink-Setup-${version}.exe"

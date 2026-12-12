@@ -56,13 +56,16 @@ test('cancel and PIN retry work from the conversation without losing a draft',as
   await expect(discard).toHaveCSS('width','32px');
   await expect(discard).toHaveCSS('border-radius','50%');
   await expect(confirm).toHaveCSS('height','32px');
-  expect(await pending.evaluate(el=>{
+  await expect.poll(()=>pending.evaluate(el=>{
    const cancel=el.querySelector('.ll-draft-cancel').getBoundingClientRect();
    const bubble=el.querySelector('.ll-draft-bubble').getBoundingClientRect();
    return cancel.right<bubble.left;
   })).toBe(true);
   await page.mouse.move(0,0);
-  await pending.screenshot({path:testInfo.outputPath('pending-transfer.png')});
+  // A peer refresh can replace the pending row while Playwright waits for fonts.
+  await expect(async()=>{
+    await pending.screenshot({path:testInfo.outputPath('pending-transfer.png'),animations:'disabled',timeout:1500});
+  }).toPass({timeout:5000});
   await confirm.press('Enter');
   await expect(pending).toHaveCount(0);
   const card=page.locator('[data-status="transferring"] .ll-bubble');

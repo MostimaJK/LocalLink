@@ -39,6 +39,18 @@ test('general settings prioritize folders and retain preferences across sections
   expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('locallink.bandwidth'))).toEqual({upload:5,download:10});
   await page.screenshot({path:path.resolve('../artifacts/settings-bandwidth.png')});
   const limit=page.locator('#ll-large-transfer-limit');
+  await limit.click();
+  await expect(limit).toHaveCSS('box-shadow','none');
+  await page.locator('.ll-size-field').screenshot({path:path.resolve('../artifacts/ui-preview/threshold.png')});
+  if(process.platform==='win32'){
+    const login=page.locator('#ll-login-start'),background=page.locator('#ll-run-in-background');
+    await expect(login).toHaveRole('switch');
+    await background.scrollIntoViewIfNeeded();
+    const a=await login.boundingBox(),b=await background.boundingBox();
+    expect(b.y-a.y-a.height).toBeGreaterThanOrEqual(15);
+    expect(a.width).toBe(b.width);
+    await page.locator('section.ll-settings-card:has(#ll-login-start)').screenshot({path:path.resolve('../artifacts/ui-preview/behavior.png')});
+  }
   await limit.fill('2.5');await limit.press('Tab');
   expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('locallink.largeTransferGB'))).toBe(2.5);
   await page.locator('.ll-receive-options').screenshot({path:path.resolve('../artifacts/receiving-options.png')});

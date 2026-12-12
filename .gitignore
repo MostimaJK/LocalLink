@@ -62,6 +62,10 @@ mobile/tests/.shots/
 /desktop/test-results/
 /desktop/test-results-*/
 /artifacts/local-builds/
+/artifacts/intro-film/
+/artifacts/ui-preview/
+/artifacts/large-transfer-confirmation.png
+/artifacts/receiving-options.png
 
 # Local credentials and runtime identities
 .env.*
@@ -71,3 +75,4 @@ mobile/tests/.shots/
 locallink-tls.json
 *.db-wal
 *.db-shm
+/desktop/lib/transfer-*.node

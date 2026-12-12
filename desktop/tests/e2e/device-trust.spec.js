@@ -29,7 +29,17 @@ test('trust shield, receiver permission, persistence and offline revocation',asy
   await expect(page.locator('#ll-trusted-dialog')).toContainText('My laptop');
   const toggle=page.locator('#ll-trusted-dialog [data-auto-receive]');
   await expect(toggle).toHaveCSS('width','40px');await expect(toggle).toHaveCSS('height','24px');
-  await expect(toggle).toHaveCSS('background-color','rgb(10, 132, 255)');
+  // Checked switches share the theme's filled-action color.
+  const checkedColor=await toggle.evaluate(el=>{
+    const sample=document.createElement('span');
+    sample.style.backgroundColor='var(--ll-button)';
+    el.parentElement.append(sample);
+    const color=getComputedStyle(sample).backgroundColor;
+    sample.remove();
+    return color;
+  });
+  expect(checkedColor).not.toBe('rgba(0, 0, 0, 0)');
+  await expect(toggle).toHaveCSS('background-color',checkedColor);
   await toggle.uncheck();
   await expect(toggle).toHaveCSS('width','40px');
   await toggle.focus();await page.keyboard.press('Space');await expect(toggle).toBeChecked();

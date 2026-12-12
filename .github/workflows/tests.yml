@@ -50,6 +50,8 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+      - run: npm run build:native
+      - run: npm run test:native
 
       # Playwright drives the app's own Electron binary — no browser install
       # step is needed and none should be added.

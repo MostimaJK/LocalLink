@@ -179,6 +179,27 @@ class SocketManager extends EventEmitter {
     this._reconnectAttempts.delete(peerId);
   }
 
+  // Only bulk senders wait. Control messages must remain usable while a file
+  // is in flight. The existing writer serializes one socket.write at a time.
+  async waitForFileCapacity(peerId, ip, cancelled, active) {
+    let socket = this.connections.get(peerId);
+    if (active && (active !== socket || active.destroyed)) throw new Error('Transfer connection closed');
+    if (!socket || socket.destroyed) socket = await this.connectToPeer(peerId, ip);
+    const key = socket.remoteAddress && socket.remotePort
+      ? socket.remoteAddress + ':' + socket.remotePort : socket.__orbitKey;
+    const deadline = Date.now() + 60000;
+    while ((this._writeQueues.get(key)?.length || 0) >= 16) {
+      if (cancelled()) return socket;
+      if (socket.destroyed || this._shuttingDown) throw new Error('Transfer connection closed');
+      if (Date.now() >= deadline) throw new Error('File send queue stalled');
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    if (this._shuttingDown || socket.destroyed || this.connections.get(peerId) !== socket) {
+      throw new Error('Transfer connection closed');
+    }
+    return socket;
+  }
+
   // Serialize writes to a socket so concurrent sendMessage/Broadcast calls
   // never interleave bytes on the length-prefixed TCP stream.
   _enqueueWrite(socket, buffer) {

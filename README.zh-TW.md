@@ -46,6 +46,8 @@ Windows 亦可執行 Start-LocalLink.bat。
 
 部署 HTTPS 時，在啟動前將 `LOCALLINK_SHARE_HOST` 設為手機可解析至所選區域網路位址的主機名稱，`LOCALLINK_SHARE_CERT` 設為 PEM 憑證鏈路徑，`LOCALLINK_SHARE_KEY` 設為 PEM 私鑰路徑。手機須信任簽發機構。設定有誤時無法啟動共享。尚未設定 TLS 時，每次使用未加密 HTTP 都需手動確認，僅適合在可信任的私人網路傳送非敏感檔案。
 
+Windows x64 打包需要 Node.js 22 以上版本、穩定版 Rust（MSVC）、Visual Studio C++ 建置工具及 Windows SDK。將 Cargo 加入 PATH 後，依序執行 `npm --prefix desktop run build:native` 和 `npm --prefix desktop run test:native`。未安裝 Rust 時仍可用 Node 路徑預覽原始碼。
+
 在 Windows 開發時可用 `npm start` 直接測試變更。`npm --prefix desktop run test:windows:preflight` 會檢查檔案處理、裝置探索復原及更新流程。需要安裝版與免安裝版時，執行 `npm --prefix desktop run build:win:both` 即可共用一次應用程式封裝，兩個成品位於 `desktop/dist/windows/`。
 
 ## macOS 開發預覽

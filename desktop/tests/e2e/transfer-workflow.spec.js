@@ -179,6 +179,14 @@ test('packaged resources retain the icon library and a working native database',
       const prebuilds = path.join(sqlite, 'prebuilds');
       const allowed = [process.platform + '-' + process.arch + '.node'];
       if (process.platform === 'linux') allowed.push('linuxmusl-' + process.arch + '.node');
+      if (process.platform === 'win32' && process.arch === 'x64' && app.getVersion() === '1.2.5') {
+        fs.accessSync(path.join(process.resourcesPath, 'licenses', 'RUST-NOTICES.txt'));
+        const digest = load('./lib/file-digest.cjs');
+        if (digest.engine !== 'rust') throw Error('Missing Rust binding');
+        const probe = path.join(app.getPath('userData'),'checksum.txt');
+        fs.writeFileSync(probe,'abc');
+        if (await digest.fileDigest(probe) !== load('node:crypto').createHash('sha256').update('abc').digest('hex')) throw Error('Invalid native digest');
+      }
       const Database = load('better-sqlite3');
       const backup = path.join(app.getPath('userData'), 'backup-check.sqlite');
       const db = new Database(':memory:');
@@ -335,6 +343,7 @@ test('real file conversation: manual discovery, text, batch, paste, folder and h
   });
   expect(narrowFits).toBe(true);
   expect(fs.readFileSync(incoming.find(r=>r.status==='received'&&r.name.endsWith('.png')).path)).toEqual(png);
+  await page.locator('#ll-find').click();
   await page.locator('#ll-search-files').fill('中文');await expect(page.locator('.ll-transfer')).toHaveCount(1);
   await page.locator('#ll-search-files').fill('');await expect(page.locator('.ll-transfer')).toHaveCount(4);
   await page.evaluate(()=>window.LocalSendPanel.history());

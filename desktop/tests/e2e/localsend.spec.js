@@ -73,7 +73,7 @@ test('file conversation preserves order, direction, status, history and scroll',
   });
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   await expect(page.locator('html')).not.toHaveClass(/theme-transitioning/);
-  await expect(page.locator('.ll-file-copy strong').first()).toHaveCSS('color','rgb(26, 29, 46)');
+  await expect(page.locator('.ll-file-copy strong').first()).toHaveCSS('color','rgb(23, 35, 56)');
   await page.screenshot({path:screen('conversation-light')});
   // An asynchronous send completion must not steal the newly selected conversation.
   await app.evaluate(({ipcMain})=>{

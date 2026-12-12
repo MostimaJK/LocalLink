@@ -1,0 +1,9 @@
+[package]
+name = "locallink-transfer-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+sha2 = "0.10"
+tempfile = "3"

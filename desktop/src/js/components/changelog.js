@@ -14,7 +14,10 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.2.3', 'Latest', [
+        versionBlock('1.2.5', 'Latest', [
+          ['Transfers', ['Faster attachment encoding and fewer progress updates. Windows x64 uses native file checksums for peers that require them before sending.']]
+        ]) +
+        versionBlock('1.2.3', '', [
           ['Devices', ['Device lists and conversations distinguish LocalLink from LocalSend-compatible clients.']],
           ['Transfer history', ['Delete local records for a device by date range from Device details. Saved files are kept.']]
         ]) +

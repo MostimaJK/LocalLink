@@ -56,6 +56,8 @@ Choose **Share with phone**, scan the QR and enter the six digits shown on the c
 
 HTTPS deployments set `LOCALLINK_SHARE_HOST` to a hostname that resolves on the phone to the selected LAN address, `LOCALLINK_SHARE_CERT` to its PEM certificate chain and `LOCALLINK_SHARE_KEY` to its PEM private key before launching LocalLink. The phone must trust the certificate issuer. An invalid configuration stops sharing. Without TLS configuration, starting unencrypted HTTP requires explicit confirmation each session. Use HTTP only on a trusted private network for non-sensitive files.
 
+Windows x64 packaging requires Node.js 22 or later, stable Rust (MSVC), the Visual Studio C++ build tools and a Windows SDK. Run `npm --prefix desktop run build:native` followed by `npm --prefix desktop run test:native` with Cargo on PATH. Source previews can use the Node fallback without Rust.
+
 For Windows development, use `npm start` to try changes directly. Run `npm --prefix desktop run test:windows:preflight` for file handling, discovery recovery and updater checks. When both Windows packages are needed, `npm --prefix desktop run build:win:both` packages the app once and writes Setup and Portable to `desktop/dist/windows/`.
 
 ## macOS development preview

@@ -1,5 +1,6 @@
 'use strict';
 // LocalSend v2 upload API. No implicit trust and no automatic acceptance.
+const {fileDigest,createBodyDigest,nativeUpload,uploadChunks} = require('../../../lib/file-digest.cjs');
 const https = require('https');
 const http = require('http');
 const dgram = require('dgram');
@@ -253,7 +254,7 @@ class LocalSend {
   const incomingRoute=incomingRoutes.find(r=>r.localAddress===task.routeLabel);
   if(incomingRoute)task.routeLabel=incomingRoute.label;task.transferStartedAt=Date.now();let dir,partial,dest,tempRoot,writer,tracked;
   this.publish(task,'receiving');
-  const sha=crypto.createHash('sha256');let received=0;
+  const sha=createBodyDigest();let received=0;
   try{
    fs.mkdirSync(session.receiveDir,{recursive:true});
    const parent=await destinationParent(session.receiveDir,file.fileName);
@@ -276,7 +277,7 @@ class LocalSend {
    if(['cancelled','failed'].includes(task.status))throw new Error(task.error||'Cancelled');
    this.publish(task,'verifying');
    const expected=file.streamDigest===true?req.trailers['x-locallink-sha256']:file.sha256;
-   if(received!==file.size||(file.streamDigest===true&&!expected)||(expected&&normalize(expected)!==sha.digest('hex'))){
+   if(received!==file.size||(file.streamDigest===true&&!expected)||(expected&&normalize(expected)!==sha.finish())){
     const error=new Error('File integrity check failed');error.statusCode=422;throw error;
    }
    dest=await require('./receive-file').publishFile(partial,await destinationParent(session.receiveDir,file.fileName),path.posix.basename(file.fileName),{consume:true});
@@ -438,14 +439,16 @@ class LocalSend {
    const send=()=>{
     if(action==='speed-upload'){pipeline(probePayload(),req).catch(error=>req.destroy(error));return;}
     if(!file){req.end(raw);return;}
-    const input=fs.createReadStream(file.path),limiter=this.uploadBudget.stream();
+    const useReader=file.streamDigest && nativeUpload;
+    const input=useReader?uploadChunks(file,req):fs.createReadStream(file.path);
+    const limiter=this.uploadBudget.stream();
     let bytes=0;
     limiter.on('data',chunk=>{bytes+=chunk.length;options.progress?.(bytes);});
     req.once('finish',()=>options.flushed?.());
     const stages=[input,limiter];
-    if(file.streamDigest){
-     const digest=crypto.createHash('sha256');
-     stages.push(new Transform({transform(chunk,enc,cb){digest.update(chunk);cb(null,chunk);},flush(cb){req.addTrailers({'X-LocalLink-SHA256':digest.digest('hex')});cb();}}));
+    if(file.streamDigest && !useReader){
+     const digest=createBodyDigest();
+     stages.push(new Transform({transform(chunk,enc,cb){digest.update(chunk);cb(null,chunk);},flush(cb){req.addTrailers({'X-LocalLink-SHA256':digest.finish()});cb();}}));
     }
     pipeline(...stages,req).catch(error=>req.destroy(error));
    };
@@ -512,9 +515,7 @@ class LocalSend {
     if(task.status==='delivered')continue;
     signal.throwIfAborted();
     if(!streaming){
-     const sha=crypto.createHash('sha256');
-     for await(const chunk of fs.createReadStream(task.path,{signal}))sha.update(chunk);
-     files[task.id].sha256=sha.digest('hex');
+     files[task.id].sha256=await fileDigest(task.path,signal);
     }
     this.publish(task,'awaiting');
    }

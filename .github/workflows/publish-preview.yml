@@ -40,11 +40,14 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - run: npm run build:native
+      - run: npm run test:native
       - run: npm run test:transfers
       - name: Build Setup and Portable
         shell: bash
         run: |
           npm exec -- electron-builder --win nsis portable --x64 --publish never
+          cp dist/win-unpacked/resources/licenses/RUST-NOTICES.txt dist/
       - name: Exercise packaged Windows application
         shell: pwsh
         run: |
@@ -54,7 +57,9 @@ jobs:
         with:
           name: LocalLink-Windows-x64
           if-no-files-found: error
-          path: desktop/dist/*.exe
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/RUST-NOTICES.txt
   publish:
     needs: [mac, windows]
     runs-on: ubuntu-latest
@@ -79,7 +84,8 @@ jobs:
           done
           cp "packages/LocalLink-Windows-x64/LocalLink-Setup-$version.exe" upload/
           cp "packages/LocalLink-Windows-x64/LocalLink-$version-Portable.exe" upload/
-          (cd upload && sha256sum *.dmg *.exe > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
+          cp packages/LocalLink-Windows-x64/RUST-NOTICES.txt upload/
+          (cd upload && sha256sum *.dmg *.exe RUST-NOTICES.txt > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
           flags=(--latest)
           if [[ "$PRERELEASE" == true ]]; then flags=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "LocalLink $version · Windows and macOS" --notes-file "docs/RELEASE-NOTES-$version.md" upload/*

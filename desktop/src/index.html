@@ -9,10 +9,6 @@
   <link rel="icon" type="image/x-icon" href="icons/app/locallink.ico">
   <title>LocalLink</title>
   
-  <!-- Google Fonts CDN as fallback/default -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,700;1,400&family=JetBrains+Mono:wght@400;500;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
   
   <script>document.documentElement.dataset.platform = window.orbitAPI?.platform || '';</script>
   <!-- CSS Architecture -->
@@ -41,6 +37,7 @@
        components.css, because their markup is class-based in both UIs. -->
   <link id="redesign-css" rel="stylesheet" href="styles/redesign.css?v=20261012b">
   <link rel="stylesheet" href="styles/locallink.css">
+  <link rel="stylesheet" href="styles/desktop-ui.css">
 
   <!-- ⚠ THE LOOK PREFERENCE IS APPLIED HERE, INLINE, BEFORE FIRST PAINT.
        Applied from app.js instead, the app would draw the redesign and then

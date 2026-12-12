@@ -1,3 +1,4 @@
+const {fileDigest} = require('../../../lib/file-digest.cjs');
 const Protocol = require('./protocol');
 const path = require('path');
 const os = require('os');
@@ -165,15 +166,7 @@ class TransferManager {
       throw new Error("File exceeds 250MB limit.");
     }
 
-    const crypto = require('crypto');
-    const hash = crypto.createHash('sha256');
-    const hashStream = fs.createReadStream(filePath);
-    await new Promise((resolve, reject) => {
-      hashStream.on('data', chunk => hash.update(chunk));
-      hashStream.on('end', resolve);
-      hashStream.on('error', reject);
-    });
-    const fileHash = hash.digest('hex');
+    const fileHash = await fileDigest(filePath);
 
     const basename = path.basename(filePath);
     const displayName = fileName || basename;
@@ -206,26 +199,24 @@ class TransferManager {
   }
 
   // Chunk generator: yields { chunkIndex, data } for chunks [fromIndex, totalChunks).
-  // Each chunk is read with its own bounded createReadStream so the stream can
-  // restart from an arbitrary offset on resume (no alignment assumptions).
+  // One handle per pass. A rewind closes the iterator before opening another.
   async * _makeChunkGenerator(filePath, size, fromIndex, chunkSize) {
-    const totalChunks = Math.ceil(size / chunkSize);
-    for (let i = fromIndex; i < totalChunks; i++) {
-      const start = i * chunkSize;
-      const end = Math.min(start + chunkSize, size) - 1; // inclusive
-      const s = fs.createReadStream(filePath, { start, end, highWaterMark: chunkSize });
-      let data;
-      try {
-        data = await new Promise((resolve, reject) => {
-          const parts = [];
-          s.on('data', d => parts.push(d));
-          s.on('end', () => resolve(Buffer.concat(parts)));
-          s.on('error', reject);
-        });
-      } finally {
-        s.destroy();
+    if (fromIndex * chunkSize >= size) return;
+    const file = await fs.promises.open(filePath, 'r');
+    try {
+      for (let i = fromIndex; i * chunkSize < size; i++) {
+        const start = i * chunkSize;
+        const data = Buffer.allocUnsafe(Math.min(chunkSize, size - start));
+        let offset = 0;
+        while (offset < data.length) {
+          const { bytesRead } = await file.read(data, offset, data.length - offset, start + offset);
+          if (!bytesRead) throw new Error('Unexpected EOF while sending file');
+          offset += bytesRead;
+        }
+        yield { chunkIndex: i, data };
       }
-      yield { chunkIndex: i, data };
+    } finally {
+      await file.close();
     }
   }
 
@@ -244,6 +235,13 @@ class TransferManager {
       probe.once('error', reject);
     });
     probe.destroy();
+    const cancelled = () => this.cancelledSends.has(fileId);
+    const active = await _sm.waitForFileCapacity?.(toPeerId, toIp, cancelled);
+    if (cancelled()) {
+      this.cancelledSends.delete(fileId);
+      throw new Error('Send cancelled');
+    }
+    let lastProgress = -Infinity;
 
     _sm.sendMessage(toPeerId, toIp, Protocol.Types.FILE_TRANSFER_START, {
       fileId, fileName: session.fileName, fileSize: session.size, totalChunks, hash: session.hash
@@ -254,6 +252,7 @@ class TransferManager {
       let rewound = false;
       const gen = this._makeChunkGenerator(session.path, session.size, from, this.CHUNK_SIZE);
       for await (const { chunkIndex, data } of gen) {
+        await _sm.waitForFileCapacity?.(toPeerId, toIp, cancelled, active);
         if (this.cancelledSends.has(fileId)) {
           this.cancelledSends.delete(fileId);
           _sm.sendMessage(toPeerId, toIp, Protocol.Types.FILE_TRANSFER_CANCEL, { fileId });
@@ -289,12 +288,13 @@ class TransferManager {
           throw new Error(`Failed to send chunk ${chunkIndex}/${totalChunks} after ${MAX_CHUNK_RETRIES} retries`);
         }
 
-        if (this.onProgress) {
+        const now = performance.now();
+        if (this.onProgress && (now - lastProgress >= 200 || chunkIndex + 1 === totalChunks)) {
+          lastProgress = now;
           this.onProgress(fileId, { received: chunkIndex + 1, total: totalChunks, isSending: true, name: session.fileName });
         }
 
-        // Write backpressure: yield to event loop between chunks
-        await new Promise(r => setImmediate(r));
+
       }
       if (!rewound) break;
     }

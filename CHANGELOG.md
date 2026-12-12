@@ -1,5 +1,9 @@
 # LocalLink Changelog
 
+## v1.2.5 — Electron file transfer improvements
+
+Windows x64 builds include a Rust SHA-256 worker for pre-transfer checks. Streaming peers keep the existing HTTPS protocol. Attachment encoding and legacy chunk reads have been optimized. See [release notes](docs/RELEASE-NOTES-1.2.5.md).
+
 ## v1.2.3 — Device identification and local transfer history
 
 Identify LocalLink and LocalSend-compatible clients. Delete local transfer records for a device by date range while keeping saved files. [Release notes](docs/RELEASE-NOTES-1.2.3.md)
