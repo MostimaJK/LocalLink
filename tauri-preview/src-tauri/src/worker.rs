@@ -1,10 +1,10 @@
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
+use crate::assets;
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader, BufWriter, Cursor, Write},
+    io::{BufRead, BufReader, BufWriter, Write},
     os::windows::process::CommandExt,
-    path::{Path, PathBuf},
+    path::Path,
     process::{Child, ChildStdin, Command, Stdio},
     sync::{mpsc, Mutex},
     time::Duration,
@@ -42,7 +42,6 @@ impl Worker {
             .map_err(|error| error.to_string())?;
         let timeout = match method {
             "import_profile" => 300,
-            "search" => 25,
             "apply_update" => 75,
             _ => 15,
         };
@@ -70,7 +69,7 @@ impl Worker {
 impl Process {
     fn start(data: &Path, cache: &Path) -> Result<Self, String> {
         fs::create_dir_all(data).map_err(|error| error.to_string())?;
-        let runtime = extract_runtime(cache)?;
+        let runtime = assets::extract(cache, "runtime", RUNTIME)?;
         let log = File::options()
             .create(true)
             .append(true)
@@ -119,28 +118,4 @@ impl Drop for Process {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn extract_runtime(cache: &Path) -> Result<PathBuf, String> {
-    fs::create_dir_all(cache).map_err(|error| error.to_string())?;
-    let key = format!("{:x}", Sha256::digest(RUNTIME));
-    let target = cache.join(format!("runtime-{key}"));
-    if target.is_dir() {
-        return Ok(target);
-    }
-    let stage = cache.join(format!("runtime-{key}-{}", std::process::id()));
-    fs::create_dir(&stage).map_err(|error| error.to_string())?;
-    let result = (|| {
-        let mut archive = zip::ZipArchive::new(Cursor::new(RUNTIME)).map_err(|error| error.to_string())?;
-        archive.extract(&stage).map_err(|error| error.to_string())?;
-        match fs::rename(&stage, &target) {
-            Ok(()) => Ok(()),
-            Err(_) if target.is_dir() => Ok(()),
-            Err(error) => Err(error.to_string()),
-        }
-    })();
-    if stage.is_dir() {
-        let _ = fs::remove_dir_all(&stage);
-    }
-    result.map(|_| target)
 }

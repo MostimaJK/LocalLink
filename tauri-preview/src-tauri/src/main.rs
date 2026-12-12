@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
+mod everything;
 mod profile;
 mod search;
+mod search_state;
 mod selection;
 mod worker;
 
@@ -14,12 +17,20 @@ use worker::Worker;
 #[derive(Default)]
 struct SelectedFiles(Mutex<HashSet<PathBuf>>);
 
-#[derive(Default)]
-struct NativeSearch(Mutex<Option<(PathBuf, HashSet<PathBuf>)>>);
+struct NativeSearch(Mutex<Result<search_state::LocalSearch, String>>);
 
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
-    let snapshot = call(app.clone(), "snapshot", Value::Null).await?;
+    let mut snapshot = call(app.clone(), "snapshot", Value::Null).await?;
+    let handle = app.clone();
+    let snapshot = tauri::async_runtime::spawn_blocking(move || {
+        with_search(&handle, |search| {
+            search.add_to_snapshot(&mut snapshot);
+            Ok(snapshot)
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())??;
     static ACKNOWLEDGED: AtomicBool = AtomicBool::new(false);
     if !ACKNOWLEDGED.load(Ordering::Acquire) {
         let update_id = std::env::args().find_map(|argument| argument.strip_prefix("--locallink-update-id=").map(str::to_owned));
@@ -130,11 +141,11 @@ async fn open_received_folder(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn choose_search_folder(app: AppHandle) -> Result<Value, String> {
+async fn choose_search_folder(app: AppHandle) -> Result<Option<PathBuf>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         match app.dialog().file().blocking_pick_folder().and_then(|folder| folder.into_path().ok()) {
-            Some(path) => app.state::<Worker>().request("search_folder", json!({ "path": path })),
-            None => Ok(Value::Null),
+            Some(path) => with_search(&app, |search| search.set_folder(&path)).map(Some),
+            None => Ok(None),
         }
     })
     .await
@@ -142,58 +153,33 @@ async fn choose_search_folder(app: AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn set_search_index(app: AppHandle, enabled: bool) -> Result<Value, String> {
-    call(app, "search_index", json!({ "enabled": enabled })).await
+async fn set_search_index(app: AppHandle, enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || with_search(&app, |search| search.set_index(enabled)))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
-async fn search_local(app: AppHandle, query: String) -> Result<Value, String> {
-    {
-        let state = app.state::<NativeSearch>();
-        *state.0.lock().map_err(|error| error.to_string())? = None;
-    }
-    let configuration = call(app.clone(), "search_config", Value::Null).await?;
-    if configuration["useIndex"].as_bool() == Some(true) {
-        return call(app, "search", json!({ "query": query })).await;
-    }
-    let folder = search_root(&configuration)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let result = search::find(&folder, &query)?;
-        let paths = result.paths().cloned().collect();
-        let state = app.state::<NativeSearch>();
-        *state.0.lock().map_err(|error| error.to_string())? = Some((folder, paths));
-        serde_json::to_value(result).map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+async fn search_local(app: AppHandle, query: String) -> Result<search::Search, String> {
+    tauri::async_runtime::spawn_blocking(move || with_search(&app, |search| search.find(&query)))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 async fn select_search_result(app: AppHandle, path: PathBuf) -> Result<Vec<PathBuf>, String> {
-    let configuration = call(app.clone(), "search_config", Value::Null).await?;
-    if configuration["useIndex"].as_bool() == Some(true) {
-        let result = call(app.clone(), "authorize_search_result", json!({ "path": path })).await?;
-        let selected = result.as_str().ok_or("Search result is unavailable")?;
-        return remember_paths(&app, vec![PathBuf::from(selected)]);
-    }
-    let root = search_root(&configuration)?;
-    {
-        let state = app.state::<NativeSearch>();
-        let search = state.0.lock().map_err(|error| error.to_string())?;
-        if !search.as_ref().is_some_and(|(folder, paths)| folder == &root && paths.contains(&path)) {
-            return Err("Search for this item again".to_owned());
-        }
-    }
-    let path = search::validate(&root, &path).ok_or("Search result is unavailable")?;
-    remember_paths(&app, vec![path])
+    tauri::async_runtime::spawn_blocking(move || {
+        let selected = with_search(&app, |search| search.select(&path))?;
+        remember_paths(&app, vec![selected])
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
-fn search_root(configuration: &Value) -> Result<PathBuf, String> {
-    configuration["searchFolder"]
-        .as_str()
-        .filter(|folder| !folder.is_empty())
-        .map(PathBuf::from)
-        .ok_or_else(|| "Choose a search folder first".to_owned())
+fn with_search<T>(app: &AppHandle, run: impl FnOnce(&mut search_state::LocalSearch) -> Result<T, String>) -> Result<T, String> {
+    let state = app.state::<NativeSearch>();
+    let mut state = state.0.lock().map_err(|error| error.to_string())?;
+    run(state.as_mut().map_err(|error| error.clone())?)
 }
 
 #[tauri::command]
@@ -316,10 +302,10 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SelectedFiles::default())
-        .manage(NativeSearch::default())
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;
+            app.manage(NativeSearch(Mutex::new(search_state::LocalSearch::open(&data, &cache))));
             app.manage(Worker::start(&data, &cache));
             Ok(())
         })
@@ -337,6 +323,10 @@ fn main() {
         .expect("cannot initialize LocalLink")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                let _ = with_search(app, |search| {
+                    search.stop();
+                    Ok(())
+                });
                 if let Some(worker) = app.try_state::<Worker>() {
                     worker.stop();
                 }

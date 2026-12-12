@@ -37,23 +37,32 @@ for (const file of ['localsend.js', 'routes.js', 'bandwidth.js', 'receive-file.j
   const relative = 'desktop/src/js/network/' + file
   await add(relative, path.join(root, '..', relative))
 }
-for (const file of ['transfer-staging.js', 'browser-share.js', 'browser-room.js', 'share-thumbnail.js', 'local-search.cjs', 'bundled-everything.cjs', 'update-restart.js', 'update-restart.ps1']) {
+for (const file of ['transfer-staging.js', 'browser-share.js', 'browser-room.js', 'share-thumbnail.js', 'update-restart.js', 'update-restart.ps1']) {
   await add('desktop/lib/' + file, path.join(root, '../desktop/lib/', file))
 }
 await addDirectory('desktop/src/browser-share', path.join(root, '../desktop/src/browser-share'))
-for (const folder of ['everything-es', 'everything-engine']) {
-  await addDirectory('desktop/vendor/' + folder, path.join(root, '../desktop/vendor/', folder))
-}
+
 // Install only production dependencies in a separate lockfile; Vue and build tools stay out of the EXE.
 await addDirectory('node_modules', path.join(root, 'sidecar/node_modules'))
 const archive = zipSync(input, { level: 6 })
+const runtimeComponents = Object.fromEntries(Object.entries(input).map(([name, bytes]) => [name, bytes.length]))
+for (const key of Object.keys(input)) delete input[key]
+for (const folder of ['everything-es', 'everything-engine']) {
+  await addDirectory(folder, path.join(root, '../desktop/vendor/', folder))
+}
+const everything = zipSync(input, { level: 6 })
 const output = path.join(root, '.build')
 await mkdir(output, { recursive: true })
-await writeFile(path.join(output, 'runtime.zip'), archive)
-const components = Object.fromEntries(Object.entries(input).map(([name, bytes]) => [name, bytes.length]))
+await Promise.all([
+  writeFile(path.join(output, 'runtime.zip'), archive),
+  writeFile(path.join(output, 'everything.zip'), everything),
+])
+const searchComponents = Object.fromEntries(Object.entries(input).map(([name, bytes]) => [name, bytes.length]))
+const components = { ...runtimeComponents, ...searchComponents }
 await writeFile(path.join(output, 'components.json'), JSON.stringify({
   node: process.version,
   runtimeZipBytes: archive.length,
+  everythingZipBytes: everything.length,
   extractedBytes: Object.values(components).reduce((sum, size) => sum + size, 0),
   components,
 }, null, 2))

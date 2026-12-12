@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::{
     fs,
     os::windows::fs::MetadataExt,
-    path::{Path, PathBuf},
+    path::{Path, PathBuf, Prefix},
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
@@ -56,11 +56,47 @@ pub fn validate(root: &Path, path: &Path) -> Option<PathBuf> {
     checked_path(&canonical_root, path).map(|item| item.path)
 }
 
-pub fn find(root: &Path, query: &str) -> Result<Search, String> {
-    let term = query.trim().to_lowercase();
-    if term.is_empty() || term.chars().count() > 180 {
+pub fn term(query: &str) -> Result<String, String> {
+    let query = query.trim();
+    if query.is_empty() || query.encode_utf16().count() > 180 {
         return Err("Enter a filename (1–180 characters)".to_owned());
     }
+    Ok(query.to_lowercase())
+}
+
+pub fn windows_display_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut components = path.components();
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return path.to_owned();
+    };
+    let display_prefix = match prefix.kind() {
+        Prefix::VerbatimDisk(drive) => PathBuf::from(format!("{}:", char::from(drive))),
+        Prefix::VerbatimUNC(server, share) => {
+            let mut unc = std::ffi::OsString::from(r"\\");
+            unc.push(server);
+            unc.push(r"\");
+            unc.push(share);
+            PathBuf::from(unc)
+        }
+        _ => return path.to_owned(),
+    };
+    display_prefix.join(components.as_path())
+}
+
+pub fn from_index<'a>(canonical_root: &Path, paths: impl Iterator<Item = &'a str>) -> Search {
+    let mut paths = paths.filter(|path| !path.is_empty());
+    let results = paths.by_ref().take(50)
+        .filter_map(|path| {
+            let path = Path::new(path);
+            path.is_absolute().then(|| checked_path(canonical_root, path)).flatten()
+        })
+        .collect();
+    Search { results, partial: paths.next().is_some(), engine: "Everything" }
+}
+
+pub fn find(root: &Path, query: &str) -> Result<Search, String> {
+    let term = term(query)?;
     let canonical_root = root
         .canonicalize()
         .map_err(|_| "Choose a search folder first".to_owned())?;

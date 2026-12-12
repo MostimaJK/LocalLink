@@ -124,18 +124,9 @@ function recordTransfer(record) {
     }
   }
 
-const desktopAssets = fs.existsSync(sharePath) ? path.join(__dirname, 'desktop') : path.resolve(__dirname, '../../desktop');
-const finder = require(path.join(desktopAssets, 'lib/local-search.cjs'));
-const { createEngine } = require(path.join(desktopAssets, 'lib/bundled-everything.cjs'));
-const es = path.join(desktopAssets, 'vendor/everything-es/es.exe');
-const engineFile = path.join(desktopAssets, 'vendor/everything-engine/Everything.exe');
-const engine = createEngine(engineFile, path.join(dataDir, 'search-index'));
-db.exec('CREATE TABLE IF NOT EXISTS local_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-const getLocalSetting = db.prepare('SELECT value FROM local_settings WHERE key=?');
-const putLocalSetting = db.prepare('INSERT INTO local_settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
-let searchFolder = getLocalSetting.get('searchFolder')?.value || settings.get('search.manualFolder') || '';
-let useIndex = (getLocalSetting.get('searchIndex')?.value ?? String(settings.get('search.useIndex') !== false)) === 'true';
-let searchResults = new Set();
+// The standalone Electron development host still uses the legacy search adapter.
+const desktopAssets = path.resolve(__dirname, '../../desktop');
+const search = fs.existsSync(sharePath) ? null : require('./electron-search.cjs').open(db, settings, desktopAssets, dataDir);
 
 let browserShare;
 function shareAddresses() {
@@ -176,7 +167,7 @@ function snapshot() {
   return {
     alias: configured.alias(), port: transport.port, receiveDir,
     warning: transport.discoveryError || networkNotice,
-    searchFolder, searchIndex: useIndex,
+    ...search?.snapshot(),
     update: {
       checked: updateCandidate !== undefined,
       version: updateCandidate?.version,
@@ -357,34 +348,12 @@ async function dispatch(method, args) {
       offer.finish(args.accept === true);
       return null;
     }
-    case 'search_config': return { searchFolder, useIndex };
-    case 'search_folder': {
-      const directory = await fs.promises.realpath(args.path);
-      if (!(await fs.promises.stat(directory)).isDirectory()) throw new Error('Choose a search folder');
-      searchFolder = directory;
-      searchResults.clear();
-      putLocalSetting.run('searchFolder', directory);
-      return directory;
-    }
-    case 'search_index': {
-      if (typeof args.enabled !== 'boolean') throw new Error('Invalid search preference');
-      useIndex = args.enabled;
-      putLocalSetting.run('searchIndex', String(useIndex));
-      if (!useIndex) engine.stop();
-      return null;
-    }
-    case 'search': {
-      if (typeof args.query !== 'string') throw new Error('Enter a filename');
-      searchResults.clear();
-      const backend = process.platform === 'win32' && useIndex && fs.existsSync(es) ? { command: es, engine } : null;
-      const search = await finder.search(searchFolder, args.query, backend);
-      searchResults = new Set(search.results.map(result => result.path));
-      return search;
-    }
-    case 'authorize_search_result': {
-      if (!searchResults.has(args.path)) throw new Error('Search for this item again');
-      return (await finder.validate(searchFolder, args.path, true)).path;
-    }
+    case 'search_folder':
+    case 'search_index':
+    case 'search':
+    case 'authorize_search_result':
+      if (!search) throw new Error('Search is handled by the desktop application');
+      return search.dispatch(method, args);
     case 'start_share': {
       if (importing || applying) throw new Error('Wait for the current operation to complete');
       if (browserShare && !browserShare.closed) return snapshot();
@@ -468,7 +437,7 @@ input.on('line', async line => {
 input.on('close', async () => {
   for (const offer of offers.values()) offer.finish(false);
   transport.stop();
-  engine.stop();
+  search?.stop();
   await browserShare?.stop();
   db.close();
 });
