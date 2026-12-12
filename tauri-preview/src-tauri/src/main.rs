@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod search;
 mod selection;
 mod worker;
 
@@ -11,6 +12,9 @@ use worker::Worker;
 
 #[derive(Default)]
 struct SelectedFiles(Mutex<HashSet<PathBuf>>);
+
+#[derive(Default)]
+struct NativeSearch(Mutex<Option<(PathBuf, HashSet<PathBuf>)>>);
 
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
@@ -131,14 +135,52 @@ async fn set_search_index(app: AppHandle, enabled: bool) -> Result<Value, String
 
 #[tauri::command]
 async fn search_local(app: AppHandle, query: String) -> Result<Value, String> {
-    call(app, "search", json!({ "query": query })).await
+    {
+        let state = app.state::<NativeSearch>();
+        *state.0.lock().map_err(|error| error.to_string())? = None;
+    }
+    let configuration = call(app.clone(), "search_config", Value::Null).await?;
+    if configuration["useIndex"].as_bool() == Some(true) {
+        return call(app, "search", json!({ "query": query })).await;
+    }
+    let folder = search_root(&configuration)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = search::find(&folder, &query)?;
+        let paths = result.paths().cloned().collect();
+        let state = app.state::<NativeSearch>();
+        *state.0.lock().map_err(|error| error.to_string())? = Some((folder, paths));
+        serde_json::to_value(result).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 async fn select_search_result(app: AppHandle, path: PathBuf) -> Result<Vec<PathBuf>, String> {
-    let result = call(app.clone(), "authorize_search_result", json!({ "path": path })).await?;
-    let selected = result.as_str().ok_or("Search result is unavailable")?;
-    remember_paths(&app, vec![PathBuf::from(selected)])
+    let configuration = call(app.clone(), "search_config", Value::Null).await?;
+    if configuration["useIndex"].as_bool() == Some(true) {
+        let result = call(app.clone(), "authorize_search_result", json!({ "path": path })).await?;
+        let selected = result.as_str().ok_or("Search result is unavailable")?;
+        return remember_paths(&app, vec![PathBuf::from(selected)]);
+    }
+    let root = search_root(&configuration)?;
+    {
+        let state = app.state::<NativeSearch>();
+        let search = state.0.lock().map_err(|error| error.to_string())?;
+        if !search.as_ref().is_some_and(|(folder, paths)| folder == &root && paths.contains(&path)) {
+            return Err("Search for this item again".to_owned());
+        }
+    }
+    let path = search::validate(&root, &path).ok_or("Search result is unavailable")?;
+    remember_paths(&app, vec![path])
+}
+
+fn search_root(configuration: &Value) -> Result<PathBuf, String> {
+    configuration["searchFolder"]
+        .as_str()
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| "Choose a search folder first".to_owned())
 }
 
 fn remember_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
@@ -234,6 +276,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SelectedFiles::default())
+        .manage(NativeSearch::default())
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;

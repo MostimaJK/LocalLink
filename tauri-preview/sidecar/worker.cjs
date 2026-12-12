@@ -276,6 +276,7 @@ async function dispatch(method, args) {
       offer.finish(args.accept === true);
       return null;
     }
+    case 'search_config': return { searchFolder, useIndex };
     case 'search_folder': {
       const directory = await fs.promises.realpath(args.path);
       if (!(await fs.promises.stat(directory)).isDirectory()) throw new Error('Choose a search folder');
