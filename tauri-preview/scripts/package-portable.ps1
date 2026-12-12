@@ -1,7 +1,10 @@
 [CmdletBinding()]
-param([switch]$RequireSizeTarget)
+param([switch]$RequireSizeTarget, [switch]$DiagnosticPreview)
 
 $ErrorActionPreference = 'Stop'
+if (!$DiagnosticPreview) {
+    throw 'The current Vue screen is a diagnostic UI. Packaging requires explicit -DiagnosticPreview until the original UI is restored and verified.'
+}
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $limit = 82049836
 $fileName = 'LocalLink-1.2.4-Tauri-Preview-Portable.exe'

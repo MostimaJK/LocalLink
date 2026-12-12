@@ -14,7 +14,7 @@ npm --prefix sidecar ci --omit=dev
 npm test
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
 npm run tauri -- build --target x86_64-pc-windows-msvc --no-bundle -- --locked
-./scripts/package-portable.ps1 -RequireSizeTarget
+./scripts/package-portable.ps1 -DiagnosticPreview -RequireSizeTarget
 node scripts/smoke.mjs .build/LocalLink-1.2.4-Tauri-Preview-Portable.exe
 ```
 
@@ -25,6 +25,10 @@ The package script writes the EXE size, SHA-256 and estimated unpacked runtime s
 ## Shared renderer in Electron
 
 Install the existing desktop Electron dependencies and the preview dependencies, then build the Vue renderer with npm. Run `node tauri-preview/scripts/smoke-electron.cjs` from the repository root to verify the renderer and worker on the current platform. An isolated Electron preview profile is used. The normal desktop entry point and release configuration stay separate.
+
+## UI parity gate
+
+The existing Vue screen is a diagnostic workspace. Use the 1.2.3 Electron app as the UI baseline, including its navigation rail, device sidebar, conversation and composer, transfer center and settings. Start the migration from the original desktop markup, styles, assets and language strings, and adapt its desktop calls in place before migrating individual views to Vue. Compare rendered Windows light and dark states with the existing conversation and home screenshots and exercise the corresponding desktop scenarios. Passing the size gate alone does not qualify a build.
 
 ## Release gates
 
