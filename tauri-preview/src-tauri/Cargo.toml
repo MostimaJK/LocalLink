@@ -16,6 +16,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 x509-parser = "0.18"
 hyper = { version = "1", features = ["http1", "server"] }
 bytes = "1"
+dunce = "1.0.5"
 http-body = "1"
 http-body-util = "0.1"
 indexmap = { version = "2", features = ["serde"] }

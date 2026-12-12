@@ -95,7 +95,11 @@ fn snapshot(source: &Path, destination: &Path) -> Result<u64, String> {
     if result != "ok" {
         return Err("The copied database did not pass its integrity check".to_owned());
     }
-    for query in ["SELECT username FROM users LIMIT 1", "SELECT key,value FROM settings LIMIT 1"] {
+    for query in [
+        "SELECT username FROM users LIMIT 1",
+        "SELECT key, value FROM settings LIMIT 1",
+        "SELECT id, peerId, startedAt, name, status, direction, payload FROM locallink_transfers LIMIT 1",
+    ] {
         destination.prepare(query).map_err(display)?;
     }
     let (valid, total): (u64, u64) = destination
@@ -134,8 +138,8 @@ mod tests {
             "PRAGMA journal_mode=WAL;
              CREATE TABLE users(username TEXT);
              CREATE TABLE settings(key TEXT, value TEXT);
-             CREATE TABLE locallink_transfers(payload TEXT);
-             INSERT INTO locallink_transfers VALUES ('{}');",
+             CREATE TABLE locallink_transfers(id TEXT PRIMARY KEY, peerId TEXT, startedAt INTEGER, name TEXT, status TEXT, direction TEXT, payload TEXT);
+             INSERT INTO locallink_transfers VALUES ('fixture', 'localsend:fixture', 1, 'test.txt', 'delivered', 'outgoing', '{}');",
         ).unwrap();
         let rejected = capture(&source, &target, |_| Err("certificate rejected".to_owned()));
         assert_eq!(rejected.unwrap_err(), "certificate rejected");

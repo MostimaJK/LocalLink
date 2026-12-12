@@ -1,3 +1,7 @@
+mod history;
+#[cfg(test)]
+mod history_tests;
+
 use super::{millis, Record};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
@@ -24,7 +28,8 @@ impl Store {
             "CREATE TABLE IF NOT EXISTS transfers (id TEXT PRIMARY KEY, record TEXT NOT NULL, updated INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS receipts (peer_id TEXT NOT NULL, receipt_id TEXT NOT NULL, record TEXT NOT NULL,
                  PRIMARY KEY(peer_id, receipt_id));
-             CREATE TABLE IF NOT EXISTS peer_trust (peer_id TEXT PRIMARY KEY, value TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS peer_trust (peer_id TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS profile_import (id INTEGER PRIMARY KEY CHECK(id=1));",
         ).map_err(error)?;
         let imported_path = database.with_file_name(crate::profile::PROFILE).join("orbit.db");
         let imported = if imported_path.is_file() {
@@ -32,7 +37,9 @@ impl Store {
         } else {
             None
         };
-        Ok(Self { current: Mutex::new(connection), imported })
+        let mut store = Self { current: Mutex::new(connection), imported };
+        store.import_history()?;
+        Ok(store)
     }
 
     pub fn should_receive(&self, peer: &str, bytes: u64) -> Result<bool, String> {
@@ -98,7 +105,18 @@ impl Store {
         Some(Duration::from_secs_f64(minutes.min(1440.0) * 60.0))
     }
 
-    fn setting(&self, key: &str) -> Result<Option<Value>, String> {
+    pub fn source_loaded(&self) -> bool {
+        self.imported.is_some()
+    }
+
+    pub fn alias(&self) -> Result<Option<String>, String> {
+        let Some(database) = &self.imported else { return Ok(None) };
+        let database = database.lock().map_err(error)?;
+        database.query_row("SELECT username FROM users LIMIT 1", [], |row| row.get::<_, Option<String>>(0))
+            .optional().map(Option::flatten).map_err(error)
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<Value>, String> {
         let Some(database) = &self.imported else { return Ok(None) };
         let database = database.lock().map_err(error)?;
         let value: Option<String> = database.query_row("SELECT value FROM settings WHERE key=?1", [key], |row| row.get(0))

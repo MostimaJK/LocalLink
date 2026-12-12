@@ -1,0 +1,94 @@
+use super::Store;
+use crate::file_send::{Batch, Target};
+use rusqlite::Connection;
+use serde_json::{json, to_value};
+use std::{fs, path::PathBuf};
+use uuid::Uuid;
+
+const PEER: &str = "localsend:fixture";
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("locallink-native-history-{}", Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
+    let fixture = Fixture::new();
+    let source = fixture.0.join("old");
+    let target = fixture.0.join("new");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&target).unwrap();
+    let original = Connection::open(source.join("orbit.db")).unwrap();
+    original.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         CREATE TABLE users(username TEXT);
+         CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT);
+         CREATE TABLE locallink_transfers(
+             id TEXT PRIMARY KEY, peerId TEXT, startedAt INTEGER, name TEXT, status TEXT, direction TEXT, payload TEXT);
+         INSERT INTO users VALUES ('原版昵称');
+         INSERT INTO settings VALUES ('locallink.trust.localsend:fixture', '{\"paired\":true,\"autoReceive\":true}');
+         INSERT INTO locallink_transfers VALUES
+             ('empty-receipt', 'localsend:fixture', 10, '接收.txt', 'received', 'incoming',
+                '{\"authenticated\":true,\"receiptId\":\"legacy-receipt\"}'),
+             ('interrupted', 'localsend:fixture', 20, '发送.txt', 'receiving', 'outgoing', '{}'),
+             ('separate', 'localsend:other', 20, '其他.txt', 'delivered', 'outgoing', '{}');"
+    ).unwrap();
+    crate::profile::capture(&source, &target, |_| Ok(())).unwrap();
+
+    let database = target.join("preview.sqlite");
+    let store = Store::open(&database).unwrap();
+    assert_eq!(store.alias().unwrap().as_deref(), Some("原版昵称"));
+    assert_eq!(store.trust_for(PEER).unwrap()["autoReceive"], true);
+    assert!(store.history().unwrap().iter().any(|row| {
+        row["id"] == "interrupted" && row["legacy"] == true && row["status"] == "failed"
+    }));
+    assert!(store.retry_source("interrupted").is_err());
+
+    let all = store.device_history(json!({ "peerId": PEER })).unwrap();
+    assert_eq!(all, json!({ "total": 2, "incoming": 1, "outgoing": 1 }));
+    let rejected = store.device_history(json!({ "peerId": PEER, "from": 10, "to": 20, "expected": all })).unwrap();
+    assert_eq!(rejected, json!({ "total": 1, "incoming": 1, "outgoing": 0, "changed": true, "deleted": 0 }));
+    let expected = store.device_history(json!({ "peerId": PEER, "from": 10, "to": 20 })).unwrap();
+    let result = store.device_history(json!({ "peerId": PEER, "from": 10, "to": 20, "expected": expected })).unwrap();
+    assert_eq!(result["deleted"], 1);
+    assert_eq!(result["changed"], false);
+    assert_eq!(store.current.lock().unwrap().query_row("SELECT count(*) FROM receipts", [], |row| row.get::<_, i64>(0)).unwrap(), 0);
+    drop(store);
+
+    let reopened = Store::open(&database).unwrap();
+    assert_eq!(reopened.device_history(json!({ "peerId": PEER })).unwrap()["total"], 1);
+    assert_eq!(reopened.device_history(json!({ "peerId": "localsend:other" })).unwrap()["total"], 1);
+    assert_eq!(original.query_row("SELECT count(*) FROM locallink_transfers", [], |row| row.get::<_, i64>(0)).unwrap(), 3);
+}
+
+#[test]
+fn can_retry_a_native_text_record_after_restarting() {
+    let fixture = Fixture::new();
+    let database = fixture.0.join("preview.sqlite");
+    let store = Store::open(&database).unwrap();
+    let target: Target = serde_json::from_value(json!({
+        "ip": "127.0.0.1", "port": 53317, "fingerprint": "fixture"
+    })).unwrap();
+    let batch = Batch::text(PEER, "重新发送".to_owned(), &target);
+    batch.finish(Some("disconnected"));
+    let rows = batch.snapshot();
+    let id = to_value(&rows[0]).unwrap()["id"].as_str().unwrap().to_owned();
+    store.save_outgoing(&rows).unwrap();
+    drop(store);
+
+    let store = Store::open(&database).unwrap();
+    let retry = store.retry_source(&id).unwrap();
+    assert_eq!(retry["peerId"], PEER);
+    assert_eq!(retry["text"], "重新发送");
+}

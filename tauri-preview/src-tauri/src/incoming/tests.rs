@@ -124,15 +124,14 @@ async fn legacy_locallink_sender_can_upload_to_the_rust_receiver() {
 }
 
 #[tokio::test]
-#[ignore = "requires the staged desktop worker and the legacy test peer"]
+#[ignore = "requires the legacy test peer"]
 async fn desktop_boot_uses_rust_for_pairing_trusted_text_and_file_receives() {
     let fixture = Fixture::new();
     let data = fixture.0.join("profile");
-    let cache = fixture.0.join("cache");
     let (peer_tx, mut peers) = tokio::sync::mpsc::channel(16);
-    let (receiver, listener, worker) = crate::receive_boot::start(&data, &cache, peer_tx).await.unwrap();
+    let (receiver, listener) = crate::receive_boot::start(&data, peer_tx).await.unwrap();
 
-    let registered = worker.request("registration_info", Value::Null).unwrap();
+    let registered = receiver.announcement();
     assert_eq!(registered["port"], listener.port());
     let mut legacy = crate::transport_fixture::LegacyPeer::control(listener.port());
     let sender = legacy.next().await;
@@ -155,8 +154,7 @@ async fn desktop_boot_uses_rust_for_pairing_trusted_text_and_file_receives() {
     legacy.text(text);
     assert_eq!(legacy.next().await["text"], "delivered");
     assert!(receiver.offers().is_empty());
-    let snapshot = worker.request("snapshot", Value::Null).unwrap();
-    assert!(snapshot["transfers"].as_array().unwrap().iter().any(|record| {
+    assert!(receiver.history().unwrap().iter().any(|record| {
         record["peerId"] == peer_id && record["kind"] == "text" && record["text"] == text
     }));
 
@@ -170,15 +168,13 @@ async fn desktop_boot_uses_rust_for_pairing_trusted_text_and_file_receives() {
     assert!(receiver.pause().is_err());
     assert!(receiver.decide(serde_json::from_value(offer["id"].clone()).unwrap(), true));
     assert_eq!(sending.next().await["sent"], "delivered");
-    let snapshot = worker.request("snapshot", Value::Null).unwrap();
-    assert!(snapshot["transfers"].as_array().unwrap().iter().any(|record| {
+    assert!(receiver.history().unwrap().iter().any(|record| {
         record["status"] == "received" && record["name"] == "收到.txt"
     }));
     assert_eq!(fs::read_to_string(data.join("Received/收到.txt")).unwrap(), contents);
     let paused = receiver.pause().unwrap();
     drop(paused);
     listener.stop().await;
-    worker.stop();
 }
 
 #[tokio::test]

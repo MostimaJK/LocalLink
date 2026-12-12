@@ -207,6 +207,34 @@ impl Receiver {
         Ok(Listener { handle, stop: Some(stop), cancel })
     }
 
+    pub fn profile_loaded(&self) -> bool {
+        self.store.source_loaded()
+    }
+
+    pub fn profile_alias(&self) -> Result<Option<String>, String> {
+        self.store.alias()
+    }
+
+    pub fn setting(&self, key: &str) -> Result<Option<Value>, String> {
+        self.store.setting(key)
+    }
+
+    pub fn history(&self) -> Result<Vec<Value>, String> {
+        self.store.history()
+    }
+
+    pub fn device_history(&self, filters: Value) -> Result<Value, String> {
+        self.store.device_history(filters)
+    }
+
+    pub fn retry_source(&self, id: &str) -> Result<Value, String> {
+        self.store.retry_source(id)
+    }
+
+    pub fn save_outgoing(&self, records: &[crate::file_send::Record]) -> Result<(), String> {
+        self.store.save_outgoing(records)
+    }
+
     pub fn directory(&self) -> PathBuf {
         self.root.lock().expect("receive root").clone()
     }

@@ -6,6 +6,7 @@ mod discovery;
 mod everything;
 mod file_send;
 mod identity;
+mod jobs;
 mod incoming;
 mod incoming_disk;
 mod peers;
@@ -16,18 +17,18 @@ mod search;
 mod search_state;
 mod selection;
 mod update;
-mod worker;
+
 
 #[cfg(test)]
 mod transport_fixture;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
+use std::{collections::HashSet, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex}};
 use uuid::Uuid;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-use worker::Worker;
+
 
 #[derive(Default)]
 struct SelectedFiles(Mutex<HashSet<PathBuf>>);
@@ -36,9 +37,6 @@ struct NativeSearch(Mutex<Result<search_state::LocalSearch, String>>);
 
 #[derive(Default)]
 struct NativeUpdate(Mutex<update::Status>);
-
-#[derive(Default)]
-struct NativeSends(Mutex<HashMap<String, Arc<file_send::Batch>>>);
 
 struct NativeSendPlan {
     target: file_send::Target,
@@ -58,28 +56,21 @@ struct RetrySource {
 
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
-    let receive = app.state::<Arc<incoming::Receiver>>();
-    let mut receive_offers = receive.offers();
+    let receiver = app.state::<Arc<incoming::Receiver>>();
+    let mut offers = receiver.offers();
     let share = app.state::<browser_share::Shares>().current().await;
     if let Some(room) = &share {
-        receive_offers.extend(room.offers());
+        offers.extend(room.offers());
     }
-    let receive_records = receive.active_records();
-    let native_records: Vec<_> = app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?
-        .values().flat_map(|batch| batch.snapshot()).collect();
-    let mut snapshot = call(app.clone(), "snapshot", Value::Null).await?;
-    snapshot["share"] = json!(share.map(|room| room.snapshot()));
-    snapshot["shareTls"] = json!(browser_share::tls_configured());
-    if let Some(warning) = app.state::<discovery::Discovery>().warning() {
-        snapshot["warning"] = json!(warning);
-    }
-    if let Some(offers) = snapshot["offers"].as_array_mut() {
-        offers.extend(receive_offers);
-    }
-    if let Some(records) = snapshot["transfers"].as_array_mut() {
+    let (jobs, pending_sends) = app.state::<jobs::Jobs>().snapshot();
+    let pending_receives = receiver.active_records();
+    let handle = app.clone();
+    let snapshot = tauri::async_runtime::spawn_blocking(move || {
+        let receiver = handle.state::<Arc<incoming::Receiver>>();
+        let mut records = receiver.history()?;
         let mut known: HashSet<String> = records.iter().filter_map(|record| record["id"].as_str().map(str::to_owned)).collect();
-        for record in native_records.into_iter()
-            .map(serde_json::to_value).chain(receive_records.into_iter().map(serde_json::to_value))
+        for record in pending_sends.into_iter().map(serde_json::to_value)
+            .chain(pending_receives.into_iter().map(serde_json::to_value))
         {
             let record = record.map_err(|error| error.to_string())?;
             if record["id"].as_str().is_some_and(|id| known.insert(id.to_owned())) {
@@ -87,12 +78,18 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
             }
         }
         records.sort_by_key(|record| std::cmp::Reverse(record["startedAt"].as_u64().unwrap_or_default()));
-    }
-    let handle = app.clone();
-    let snapshot = tauri::async_runtime::spawn_blocking(move || {
-        let receiver = handle.state::<Arc<incoming::Receiver>>();
-        snapshot["peers"] = json!(handle.state::<peers::Peers>().snapshot(&receiver)?);
-        snapshot["shareAddresses"] = json!(browser_share::addresses());
+        let data = handle.path().app_local_data_dir().map_err(|error| error.to_string())?;
+        let receiver_info = receiver.announcement();
+        let imported = receiver.profile_loaded();
+        let receive_dir = receiver.directory();
+        let mut snapshot = json!({
+            "alias": receiver_info["alias"], "port": receiver_info["port"], "receiveDir": dunce::simplified(&receive_dir),
+            "warning": handle.state::<discovery::Discovery>().warning().unwrap_or_default(),
+            "profileImported": imported, "restartRequired": !imported && data.join(profile::PROFILE).is_dir(),
+            "share": share.map(|room| room.snapshot()), "shareTls": browser_share::tls_configured(),
+            "shareAddresses": browser_share::addresses(), "offers": offers, "transfers": records, "jobs": jobs,
+            "peers": handle.state::<peers::Peers>().snapshot(&receiver)?,
+        });
         with_search(&handle, |search| {
             search.add_to_snapshot(&mut snapshot);
             snapshot["update"] = with_update(&handle, |status| Ok(status.snapshot()))?;
@@ -148,7 +145,7 @@ async fn decide(app: AppHandle, id: String, accept: bool) -> Result<Value, Strin
             }
         }
     }
-    call(app, "decide", json!({ "id": id, "accept": accept })).await
+    Ok(Value::Null)
 }
 
 #[tauri::command]
@@ -157,20 +154,19 @@ async fn cancel(app: AppHandle, id: String) -> Result<Value, String> {
         if app.state::<Arc<incoming::Receiver>>().cancel_record(native_id) {
             return Ok(json!(true));
         }
-        let state = app.state::<NativeSends>();
-        let active = state.0.lock().map_err(|error| error.to_string())?;
-        if let Some(batch) = active.values().find(|batch| batch.contains(native_id)) {
-            batch.cancel();
+        if app.state::<jobs::Jobs>().cancel(native_id) {
             return Ok(json!(true));
         }
     }
-    call(app, "cancel", json!({ "id": id })).await
+    Ok(json!(false))
 }
 
 #[tauri::command]
 async fn retry(app: AppHandle, id: String) -> Result<Value, String> {
-    let source: RetrySource = serde_json::from_value(call(app.clone(), "retry_source", json!({ "id": id })).await?)
-        .map_err(|error| error.to_string())?;
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    let record = tauri::async_runtime::spawn_blocking(move || receiver.retry_source(&id))
+        .await.map_err(|error| error.to_string())??;
+    let source: RetrySource = serde_json::from_value(record).map_err(|error| error.to_string())?;
     if let Some(text) = source.text {
         return send_text(app, source.peer_id, text).await;
     }
@@ -265,15 +261,16 @@ async fn share_message(app: AppHandle, room_id: Uuid, text: String) -> Result<Va
 
 #[tauri::command]
 async fn device_history(app: AppHandle, filters: Value) -> Result<Value, String> {
-    call(app, "device_history", filters).await
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.device_history(filters))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 async fn open_received_folder(app: AppHandle) -> Result<(), String> {
-    let snapshot = call(app, "snapshot", Value::Null).await?;
-    let directory = snapshot["receiveDir"].as_str().ok_or("Receive folder unavailable")?;
+    let directory = app.state::<Arc<incoming::Receiver>>().directory();
     std::process::Command::new("explorer.exe")
-        .arg(directory)
+        .arg(dunce::simplified(&directory))
         .spawn()
         .map_err(|error| error.to_string())?;
     Ok(())
@@ -391,11 +388,12 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
 async fn apply_update(app: AppHandle) -> Result<Value, String> {
     let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
     let target = std::env::current_exe().map_err(|error| error.to_string())?;
-    let (result, _paused, _paused_share) = tauri::async_runtime::spawn_blocking({
+    let (result, _paused, _paused_share, _paused_jobs) = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         move || {
             let paused = app.state::<Arc<incoming::Receiver>>().pause()?;
             let paused_share = app.state::<browser_share::Shares>().pause()?;
+            let paused_jobs = app.state::<jobs::Jobs>().pause()?;
             let staged = with_update(&app, |status| {
                 if status.checking || status.downloading || status.applying {
                     return Err("An update is already in progress".to_owned());
@@ -404,14 +402,7 @@ async fn apply_update(app: AppHandle) -> Result<Value, String> {
                 status.applying = true;
                 Ok(staged)
             })?;
-            let worker = app.state::<Worker>();
-            let result = worker.request("begin_update", Value::Null).and_then(|_| {
-                let result = update::apply(&staged, &target, &data);
-                if result.is_err() {
-                    let _ = worker.request("end_update", Value::Null);
-                }
-                result
-            });
+            let result = update::apply(&staged, &target, &data);
             if result.is_err() {
                 with_update(&app, |status| {
                     status.staged = Some(staged);
@@ -419,7 +410,7 @@ async fn apply_update(app: AppHandle) -> Result<Value, String> {
                     Ok(())
                 })?;
             }
-            result.map(|id| (id, paused, paused_share))
+            result.map(|id| (id, paused, paused_share, paused_jobs))
         }
     })
     .await
@@ -513,20 +504,18 @@ where
     F: FnOnce(Arc<file_send::Batch>) -> Task + Send + 'static,
     Task: std::future::Future<Output = Result<(), String>> + Send + 'static,
 {
-    let reserved = call(app.clone(), "begin_native_job", json!({ "peerId": peer_id })).await?;
-    let id = reserved.as_str().ok_or("Missing transfer job ID")?.to_owned();
-    app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?.insert(id.clone(), batch.clone());
-    let job = id.clone();
+    let jobs = app.state::<jobs::Jobs>().inner().clone();
+    let id = jobs.begin(peer_id, batch.clone())?;
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
     tauri::async_runtime::spawn(async move {
         let error = action(batch.clone()).await.err();
         batch.finish(error.as_deref());
-        let saved = call(app.clone(), "finish_native_send", json!({
-            "jobId": job, "records": batch.snapshot(), "error": error,
-        })).await;
-        if saved.is_ok() {
-            if let Ok(mut active) = app.state::<NativeSends>().0.lock() {
-                active.remove(&job);
-            }
+        let records = batch.snapshot();
+        let saved = tauri::async_runtime::spawn_blocking(move || receiver.save_outgoing(&records))
+            .await.map_err(|error| error.to_string()).and_then(|result| result);
+        match saved {
+            Ok(()) => jobs.finish(id, error, Vec::new()),
+            Err(error) => jobs.finish(id, Some(format!("Could not save transfer history: {error}")), batch.snapshot()),
         }
     });
     Ok(json!(id))
@@ -548,21 +537,10 @@ async fn import_profile(app: AppHandle) -> Result<Value, String> {
             return Ok(Value::Null);
         };
         let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
-        let worker = app.state::<Worker>();
         let _paused = app.state::<Arc<incoming::Receiver>>().pause()?;
         let _paused_share = app.state::<browser_share::Shares>().pause()?;
-        worker.request("begin_profile_import", Value::Null)?;
-        let result = profile::capture(&source, &data, identity::validate_profile);
-        let _ = worker.request("end_profile_import", Value::Null);
-        result
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-async fn call(app: AppHandle, method: &'static str, args: Value) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Worker>().request(method, args)
+        let _paused_jobs = app.state::<jobs::Jobs>().pause()?;
+        profile::capture(&source, &data, identity::validate_profile)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -607,20 +585,19 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(SelectedFiles::default())
         .manage(NativeUpdate::default())
-        .manage(NativeSends::default())
+        .manage(jobs::Jobs::default())
         .manage(browser_share::Shares::default())
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;
             app.manage(NativeSearch(Mutex::new(search_state::LocalSearch::open(&data, &cache))));
             let (peer_tx, peer_rx) = tokio::sync::mpsc::channel::<Value>(64);
-            let (receiver, listener, worker) = tauri::async_runtime::block_on(receive_boot::start(&data, &cache, peer_tx.clone()))
+            let (receiver, listener) = tauri::async_runtime::block_on(receive_boot::start(&data, peer_tx.clone()))
                 .map_err(std::io::Error::other)?;
             let own = receiver.announcement()["fingerprint"].as_str().ok_or_else(|| std::io::Error::other("Missing receiver identity"))?.to_owned();
             app.manage(peers::Peers::new(own));
             app.manage(receiver);
             app.manage(Mutex::new(listener));
-            app.manage(worker);
             let (discovery, service) = discovery::Discovery::new();
             app.manage(discovery);
             start_discovery(app.handle().clone(), data, service, peer_tx, peer_rx);
@@ -645,18 +622,11 @@ fn main() {
                 if let Ok(mut listener) = app.state::<Mutex<incoming::Listener>>().lock() {
                     listener.request_stop();
                 }
-                if let Ok(active) = app.state::<NativeSends>().0.lock() {
-                    for batch in active.values() {
-                        batch.cancel();
-                    }
-                }
+                app.state::<jobs::Jobs>().shutdown();
                 let _ = with_search(app, |search| {
                     search.stop();
                     Ok(())
                 });
-                if let Some(worker) = app.try_state::<Worker>() {
-                    worker.stop();
-                }
             }
         });
 }
