@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod discovery;
 mod everything;
 mod identity;
 mod profile;
@@ -10,6 +11,9 @@ mod search_state;
 mod selection;
 mod update;
 mod worker;
+
+#[cfg(test)]
+mod transport_fixture;
 
 use serde_json::{json, Value};
 use std::{collections::HashSet, path::PathBuf, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
@@ -28,6 +32,9 @@ struct NativeUpdate(Mutex<update::Status>);
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
     let mut snapshot = call(app.clone(), "snapshot", Value::Null).await?;
+    if let Some(warning) = app.state::<discovery::Discovery>().warning() {
+        snapshot["warning"] = json!(warning);
+    }
     let handle = app.clone();
     let snapshot = tauri::async_runtime::spawn_blocking(move || {
         with_search(&handle, |search| {
@@ -56,7 +63,8 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
 
 #[tauri::command]
 async fn rediscover(app: AppHandle) -> Result<Value, String> {
-    call(app, "rediscover", Value::Null).await
+    app.state::<discovery::Discovery>().refresh()?;
+    snapshot(app).await
 }
 
 #[tauri::command]
@@ -388,6 +396,40 @@ async fn call(app: AppHandle, method: &'static str, args: Value) -> Result<Value
     .map_err(|error| error.to_string())?
 }
 
+fn start_discovery(app: AppHandle, data: PathBuf, service: discovery::Service) {
+    tauri::async_runtime::spawn(async move {
+        let info = match call(app.clone(), "registration_info", Value::Null).await {
+            Ok(info) => info,
+            Err(error) => {
+                service.set_warning(Some(error));
+                return;
+            }
+        };
+        let identity = match tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data)).await {
+            Ok(Ok(identity)) => identity,
+            Ok(Err(error)) => {
+                service.set_warning(Some(error));
+                return;
+            }
+            Err(error) => {
+                service.set_warning(Some(error.to_string()));
+                return;
+            }
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Value>(64);
+        tauri::async_runtime::spawn(async move {
+            let mut peers = Vec::with_capacity(32);
+            while rx.recv_many(&mut peers, 32).await != 0 {
+                let batch = Value::Array(std::mem::take(&mut peers));
+                if call(app.clone(), "remember_multicast", batch).await.is_err() {
+                    break;
+                }
+            }
+        });
+        service.run(identity, info, tx).await;
+    });
+}
+
 fn main() {
     if tauri::webview_version().is_err() {
         missing_webview();
@@ -402,6 +444,9 @@ fn main() {
             let cache = app.path().app_cache_dir()?;
             app.manage(NativeSearch(Mutex::new(search_state::LocalSearch::open(&data, &cache))));
             app.manage(Worker::start(&data, &cache));
+            let (discovery, service) = discovery::Discovery::new();
+            app.manage(discovery);
+            start_discovery(app.handle().clone(), data, service);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -418,6 +463,7 @@ fn main() {
         .expect("cannot initialize LocalLink")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<discovery::Discovery>().stop();
                 let _ = with_search(app, |search| {
                     search.stop();
                     Ok(())

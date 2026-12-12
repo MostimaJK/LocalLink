@@ -103,6 +103,7 @@ const configured = {
   error: error => { networkNotice = String(error); },
 };
 let networkNotice = '';
+if (process.env.LOCALLINK_NATIVE_DISCOVERY === '1') configured.discovery = false;
 if (process.env.LOCALLINK_PREVIEW_LOOPBACK === '1') {
   configured.port = 0;
   configured.discovery = false;
@@ -280,6 +281,9 @@ async function dispatch(method, args) {
     case 'rediscover': await transport.rediscover(); return snapshot();
     case 'discover': await transport.discover(args.address); return snapshot();
     case 'registration_info': return transport.info();
+    case 'remember_multicast':
+      for (const { info, ip } of args) transport.observe(info, ip);
+      return null;
     case 'remember_registration':
       if (!transport.observe(args.info, args.ip, true)) throw new Error('Not a compatible nearby device');
       return snapshot();

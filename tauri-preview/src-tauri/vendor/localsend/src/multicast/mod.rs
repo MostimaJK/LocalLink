@@ -147,6 +147,8 @@ pub enum MulticastEvent {
 
         /// The message as it was received.
         message: MulticastMessageV2,
+        /// Original datagram, including the legacy announce flag and application extensions.
+        payload: serde_json::Value,
     },
 
     /// Every receive socket failed permanently, e.g. because the OS
@@ -165,6 +167,7 @@ struct SendSocket {
 
 struct MulticastState {
     device: MulticastDevice,
+    locallink: Option<serde_json::Value>,
 
     /// The sockets used for sending. Emptied once discovery is stopped, which
     /// releases the port and turns further sends into no-ops.
@@ -177,15 +180,18 @@ struct AnnouncedMessage {
     #[serde(flatten)]
     message: MulticastMessageV2,
     announce: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locallink: Option<serde_json::Value>,
 }
 
 impl MulticastState {
     /// Sends one announcement on every interface. Failing interfaces are
     /// skipped: discovery on the remaining ones must keep working.
-    async fn send(&self) {
+    async fn send(&self, announce: bool) {
         let message = AnnouncedMessage {
             message: self.device.to_message(),
-            announce: true,
+            announce,
+            locallink: self.locallink.clone(),
         };
         let payload = match serde_json::to_vec(&message) {
             Ok(payload) => payload,
@@ -229,8 +235,13 @@ impl MulticastHandle {
             }
 
             tracing::debug!("Announcing via UDP multicast");
-            self.state.send().await;
+            self.state.send(true).await;
         }
+    }
+
+    /// Sends a single legacy discovery datagram on every active interface.
+    pub async fn send_announcement(&self, announce: bool) {
+        self.state.send(announce).await;
     }
 
     /// Waits until discovery has terminated and all sockets have been closed,
@@ -254,6 +265,15 @@ pub async fn start(
     config: MulticastConfig,
     stop_rx: oneshot::Receiver<()>,
 ) -> anyhow::Result<MulticastHandle> {
+    start_with_locallink(config, None, stop_rx).await
+}
+
+/// Starts discovery with optional LocalLink capability fields on the wire.
+pub async fn start_with_locallink(
+    config: MulticastConfig,
+    locallink: Option<serde_json::Value>,
+    stop_rx: oneshot::Receiver<()>,
+) -> anyhow::Result<MulticastHandle> {
     let sockets = socket::bind_multicast_sockets(
         config.group,
         config.group_v6,
@@ -269,6 +289,7 @@ pub async fn start(
 
     let state = Arc::new(MulticastState {
         device: config.device,
+        locallink,
         sockets: RwLock::new(
             sockets
                 .iter()
@@ -364,8 +385,10 @@ async fn receive_loop(
             }
         };
 
-        let message = match serde_json::from_slice::<MulticastMessageV2>(&buffer[..size]) {
-            Ok(message) => message,
+        let parsed = serde_json::from_slice::<serde_json::Value>(&buffer[..size])
+            .and_then(|payload| serde_json::from_value::<MulticastMessageV2>(payload.clone()).map(|message| (message, payload)));
+        let (message, payload) = match parsed {
+            Ok(parsed) => parsed,
             Err(err) => {
                 tracing::warn!("Could not parse multicast message from {source}: {err:#}");
                 continue;
@@ -373,7 +396,7 @@ async fn receive_loop(
         };
 
         // Loopback is enabled, so our own messages come back as well.
-        if message.fingerprint == state.device.fingerprint {
+        if message.fingerprint.eq_ignore_ascii_case(&state.device.fingerprint) {
             continue;
         }
 
@@ -384,6 +407,7 @@ async fn receive_loop(
                 _ => None,
             },
             message,
+            payload,
         };
 
         if event_tx.send(event).await.is_err() {
@@ -413,6 +437,7 @@ mod tests {
         let json = serde_json::to_string(&AnnouncedMessage {
             message: device.to_message(),
             announce: true,
+            locallink: None,
         })
         .unwrap();
 

@@ -1,0 +1,57 @@
+use serde_json::Value;
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+use tokio::sync::mpsc;
+use uuid::Uuid;
+
+pub struct LegacyPeer {
+    pub directory: PathBuf,
+    child: Child,
+    messages: mpsc::Receiver<Value>,
+}
+
+impl LegacyPeer {
+    pub fn start(discovery_port: Option<u16>) -> Self {
+        let directory = std::env::temp_dir().join(format!("locallink-network-test-{}", Uuid::new_v4()));
+        let peer_data = directory.join("node-peer");
+        fs::create_dir_all(&peer_data).unwrap();
+        let preview = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut child = Command::new("node")
+            .arg(preview.join("tests/fixtures/legacy-registration.cjs"))
+            .arg(&peer_data)
+            .arg(discovery_port.unwrap_or_default().to_string())
+            .env("NODE_PATH", preview.join("sidecar/node_modules"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, messages) = mpsc::channel(64);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                let Ok(message) = serde_json::from_str(&line) else { break };
+                if tx.blocking_send(message).is_err() { break; }
+            }
+        });
+        Self { directory, child, messages }
+    }
+
+    pub async fn next(&mut self) -> Value {
+        tokio::time::timeout(Duration::from_secs(15), self.messages.recv())
+            .await.expect("legacy peer did not report a result").expect("legacy peer stopped")
+    }
+}
+
+impl Drop for LegacyPeer {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if self.directory.parent() == Some(std::env::temp_dir().as_path()) {
+            let _ = fs::remove_dir_all(&self.directory);
+        }
+    }
+}

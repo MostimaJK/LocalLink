@@ -18,10 +18,7 @@ pub async fn discover(identity: &Identity, endpoint: SocketAddrV4, info: Value) 
     if info["fingerprint"].as_str() != Some(&own_fingerprint) {
         return Err("The transfer service is using a different device identity".to_owned());
     }
-    let client = LsHttpClientV2::try_new(&identity.private, &identity.cert, None, Some(Duration::from_secs(10)))
-        .map_err(|error| error.to_string())?;
-    let response = client.register_payload::<_, Value>(ProtocolType::Https, &endpoint.ip().to_string(), endpoint.port(), &info)
-        .await.map_err(|error| error.to_string())?;
+    let response = register(identity, endpoint, ProtocolType::Https, None, &info, Duration::from_secs(10)).await?;
     let peer = response.cert_fingerprint.ok_or("Device certificate was unavailable")?.to_ascii_lowercase();
     if peer == own_fingerprint {
         return Err("Not a compatible nearby device".to_owned());
@@ -34,47 +31,52 @@ pub async fn discover(identity: &Identity, endpoint: SocketAddrV4, info: Value) 
     Ok(json!({ "ip": endpoint.ip(), "info": body }))
 }
 
+pub async fn reply(
+    identity: &Identity,
+    endpoint: SocketAddrV4,
+    protocol: ProtocolType,
+    advertised_fingerprint: String,
+    info: &Value,
+) -> Result<(), String> {
+    let expected = match protocol {
+        ProtocolType::Https => {
+            if advertised_fingerprint.len() != 64 || !advertised_fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err("Invalid peer certificate fingerprint".to_owned());
+            }
+            Some(advertised_fingerprint)
+        }
+        ProtocolType::Http => None,
+    };
+    register(identity, endpoint, protocol, expected, info, Duration::from_secs(3)).await?;
+    Ok(())
+}
+
+async fn register(
+    identity: &Identity,
+    endpoint: SocketAddrV4,
+    protocol: ProtocolType,
+    expected: Option<String>,
+    info: &Value,
+    timeout: Duration,
+) -> Result<localsend::http::client::ResultWithPublicKey<Value>, String> {
+    let client = LsHttpClientV2::try_new(&identity.private, &identity.cert, expected, Some(timeout))
+        .map_err(|error| error.to_string())?;
+    client.register_payload::<_, Value>(protocol, &endpoint.ip().to_string(), endpoint.port(), info)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, io::{BufRead, BufReader}, path::{Path, PathBuf}, process::{Child, Command, Stdio}};
-    use uuid::Uuid;
+    use crate::transport_fixture::LegacyPeer;
+    use std::fs;
 
-    struct Fixture {
-        directory: PathBuf,
-        child: Child,
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-            if self.directory.parent() == Some(std::env::temp_dir().as_path()) {
-                let _ = fs::remove_dir_all(&self.directory);
-            }
-        }
-    }
-
-    #[test]
+    #[tokio::test]
     #[ignore = "requires the legacy test peer and its npm dependencies"]
-    fn registers_with_legacy_locallink_and_keeps_extension_fields() {
-        let directory = std::env::temp_dir().join(format!("locallink-register-test-{}", Uuid::new_v4()));
-        let peer_data = directory.join("node-peer");
-        fs::create_dir_all(&peer_data).unwrap();
-        let preview = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let mut child = Command::new("node")
-            .arg(preview.join("tests/fixtures/legacy-registration.cjs"))
-            .arg(&peer_data)
-            .env("NODE_PATH", preview.join("sidecar/node_modules"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let fixture = Fixture { directory, child };
-        let mut line = String::new();
-        BufReader::new(stdout).read_line(&mut line).unwrap();
-        let legacy: Value = serde_json::from_str(&line).unwrap();
-
+    async fn registers_with_legacy_locallink_and_keeps_extension_fields() {
+        let mut fixture = LegacyPeer::start(None);
+        let legacy = fixture.next().await;
         let target = SocketAddrV4::new(Ipv4Addr::LOCALHOST, legacy["port"].as_u64().unwrap() as u16);
         let identity = Identity::open(&fixture.directory).unwrap();
         let registration = json!({
@@ -88,11 +90,11 @@ mod tests {
             "download": false,
             "locallink": { "messages": 1, "receipts": 1 }
         });
-        let discovered = tauri::async_runtime::block_on(discover(&identity, target, registration)).unwrap();
+        let discovered = discover(&identity, target, registration).await.unwrap();
         assert_eq!(discovered["info"]["fingerprint"], legacy["fingerprint"]);
         assert_eq!(discovered["info"]["locallink"], legacy["locallink"]);
 
-        let node_identity: Identity = serde_json::from_slice(&fs::read(peer_data.join(crate::identity::FILE_NAME)).unwrap()).unwrap();
+        let node_identity: Identity = serde_json::from_slice(&fs::read(fixture.directory.join("node-peer").join(crate::identity::FILE_NAME)).unwrap()).unwrap();
         assert_eq!(json!(node_identity.fingerprint().unwrap()), legacy["fingerprint"]);
     }
 }

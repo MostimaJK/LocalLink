@@ -81,6 +81,7 @@ impl Process {
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
             .env_remove("LOCALLINK_PREVIEW_LOOPBACK")
+            .env("LOCALLINK_NATIVE_DISCOVERY", "1")
             .current_dir(&runtime)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
