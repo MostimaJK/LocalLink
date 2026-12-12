@@ -898,6 +898,24 @@ fn start_discovery(
     });
 }
 
+fn match_legacy_window_size(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let cursor = window.cursor_position()?;
+    let Some(monitor) = window.monitor_from_point(cursor.x, cursor.y)?.or(window.current_monitor()?) else {
+        return Ok(());
+    };
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let width = (f64::from(area.size.width) / scale * 0.9).floor().min(1200.0);
+    let height = (f64::from(area.size.height) / scale * 0.9).floor().min(800.0);
+    let size = tauri::LogicalSize::new(width, height).to_physical::<u32>(scale);
+    window.set_min_size(Some(tauri::LogicalSize::new(width.min(860.0), height.min(600.0)).to_physical::<u32>(scale)))?;
+    window.set_size(size)?;
+    window.set_position(tauri::PhysicalPosition::new(
+        area.position.x + (i64::from(area.size.width) - i64::from(size.width)) as i32 / 2,
+        area.position.y + (i64::from(area.size.height) - i64::from(size.height)) as i32 / 2,
+    ))
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     if args.next().is_some_and(|arg| arg == "--mcp-inbox") {
@@ -925,6 +943,9 @@ fn main() {
         .manage(browser_share::Shares::default())
         .manage(desktop_lifecycle::DesktopLifecycle::default())
         .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = match_legacy_window_size(&window);
+            }
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;
             app.manage(NativeSearch(Mutex::new(search_state::LocalSearch::open(&data, &cache))));
