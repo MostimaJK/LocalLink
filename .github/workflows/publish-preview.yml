@@ -46,7 +46,7 @@ jobs:
       - name: Build Setup and Portable
         shell: bash
         run: |
-          npm exec -- electron-builder --win nsis portable --x64 --publish never
+          LOCALLINK_BUILD_OUTPUT=dist node scripts/build-installer.cjs --both
           cp dist/win-unpacked/resources/licenses/RUST-NOTICES.txt dist/
       - name: Exercise packaged Windows application
         shell: pwsh

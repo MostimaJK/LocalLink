@@ -7,7 +7,7 @@
   "scripts": {
     "build:native": "node scripts/build-native.cjs",
     "start": "electron .",
-    "build:win": "npm run build:native && electron-builder --win --publish never",
+    "build:win": "npm run build:win:installer",
     "build:mac": "electron-builder --mac --publish never",
     "build:linux": "electron-builder --linux --publish never",
     "build:all": "electron-builder --win --mac --linux --publish never",

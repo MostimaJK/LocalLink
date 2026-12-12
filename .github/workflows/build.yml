@@ -22,7 +22,9 @@ jobs:
       - run: npm run build:native
       - run: npm run test:native
       - run: npm run test:release
-      - run: npm run build:win
+      - run: node scripts/build-installer.cjs --both
+        env:
+          LOCALLINK_BUILD_OUTPUT: dist
       - name: Checksums
         shell: pwsh
         run: |

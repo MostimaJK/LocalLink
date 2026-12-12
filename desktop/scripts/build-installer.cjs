@@ -4,6 +4,20 @@ const path=require('path'),fs=require('fs');
 for(const [key,relative] of Object.entries({ELECTRON_BUILDER_NSIS_DIR:'nsis-bundle',ELECTRON_BUILDER_NSIS_RESOURCES_DIR:'nsis-bundle',ELECTRON_BUILDER_7ZIP_PATH:'7zip/bin/7za.exe'})){
  const local=path.resolve('dist/build-tools',relative);if(!process.env[key]&&fs.existsSync(local))process.env[key]=local;
 }
+// Pass quoted NSIS directives directly to the compiler. The bundle's .cmd
+// trampoline can change embedded quotes when invoked through cross-spawn.
+async function prepareCompiler(){
+ if(process.platform!=='win32')return;
+ const {getMakeNsisPath}=require('app-builder-lib/out/toolsets/windows');
+ const compiler=await getMakeNsisPath('1.2.1');
+ if(!compiler.path.endsWith('.cmd'))return;
+ const bundle=path.dirname(compiler.path);
+ const dir=path.join(bundle,'windows');
+ fs.accessSync(path.join(dir,'Bin','makensis.exe'));
+ fs.copyFileSync(path.join(bundle,'elevate.exe'),path.join(dir,'elevate.exe'));
+ process.env.ELECTRON_BUILDER_NSIS_DIR=dir;
+ process.env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR ||= bundle;
+}
 const version=process.argv.slice(2).find(arg=>!arg.startsWith('--'));
 const portable=process.argv.includes('--portable');
 const both=process.argv.includes('--both');
@@ -17,4 +31,5 @@ if(verification){
  config.nsis={...config.nsis,createDesktopShortcut:false,createStartMenuShortcut:false,uninstallDisplayName:'LocalLink Verification'};
 }
 const targets=both?['nsis','portable']:[portable?'portable':'nsis'];
-build({targets:Platform.WINDOWS.createTarget(targets),publish:'never',config}).catch(error=>{console.error(error);process.exitCode=1;});
+prepareCompiler().then(()=>build({targets:Platform.WINDOWS.createTarget(targets),publish:'never',config}))
+ .catch(error=>{console.error(error);process.exit(1);});
