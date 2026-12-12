@@ -7,6 +7,7 @@ mod file_send;
 mod identity;
 mod incoming;
 mod incoming_disk;
+mod peers;
 mod profile;
 mod receive_boot;
 mod registration;
@@ -38,11 +39,9 @@ struct NativeUpdate(Mutex<update::Status>);
 #[derive(Default)]
 struct NativeSends(Mutex<HashMap<String, Arc<file_send::Batch>>>);
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct NativeSendPlan {
-    job_id: String,
     target: file_send::Target,
+    identity: identity::Identity,
     info: Value,
 }
 
@@ -50,8 +49,9 @@ struct NativeSendPlan {
 #[serde(rename_all = "camelCase")]
 struct RetrySource {
     peer_id: String,
-    path: PathBuf,
+    path: Option<PathBuf>,
     name: String,
+    text: Option<String>,
     previous: Option<file_send::PreviousReceipt>,
 }
 
@@ -83,6 +83,8 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
     }
     let handle = app.clone();
     let snapshot = tauri::async_runtime::spawn_blocking(move || {
+        let receiver = handle.state::<Arc<incoming::Receiver>>();
+        snapshot["peers"] = json!(handle.state::<peers::Peers>().snapshot(&receiver)?);
         with_search(&handle, |search| {
             search.add_to_snapshot(&mut snapshot);
             snapshot["update"] = with_update(&handle, |status| Ok(status.snapshot()))?;
@@ -116,13 +118,14 @@ async fn rediscover(app: AppHandle) -> Result<Value, String> {
 #[tauri::command]
 async fn discover(app: AppHandle, address: String) -> Result<Value, String> {
     let endpoint = registration::parse_endpoint(&address)?;
-    let info = call(app.clone(), "registration_info", Value::Null).await?;
+    let info = app.state::<Arc<incoming::Receiver>>().announcement();
     let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
     let identity = tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data))
         .await
         .map_err(|error| error.to_string())??;
     let peer = registration::discover(&identity, endpoint, info).await?;
-    call(app, "remember_registration", peer).await
+    app.state::<peers::Peers>().observe(peer, true).ok_or("Not a compatible nearby device")?;
+    snapshot(app).await
 }
 
 #[tauri::command]
@@ -155,18 +158,38 @@ async fn cancel(app: AppHandle, id: String) -> Result<Value, String> {
 async fn retry(app: AppHandle, id: String) -> Result<Value, String> {
     let source: RetrySource = serde_json::from_value(call(app.clone(), "retry_source", json!({ "id": id })).await?)
         .map_err(|error| error.to_string())?;
-    let file = selection::TransferFile { path: source.path, name: source.name };
+    if let Some(text) = source.text {
+        return send_text(app, source.peer_id, text).await;
+    }
+    let file = selection::TransferFile { path: source.path.ok_or("Select the original file to send it again")?, name: source.name };
     start_file_send(app, source.peer_id, vec![file], source.previous).await
 }
 
 #[tauri::command]
 async fn send_text(app: AppHandle, peer_id: String, text: String) -> Result<Value, String> {
-    call(app, "send_text", json!({ "peerId": peer_id, "text": text })).await
+    if text.trim().is_empty() || text.len() > 65536 {
+        return Err("Enter text up to 64 KiB".to_owned());
+    }
+    let plan = route_to(&app, &peer_id).await?;
+    if !plan.target.messages {
+        return Err("This device does not support LocalLink messages".to_owned());
+    }
+    let batch = Arc::new(file_send::Batch::text(&peer_id, text, &plan.target));
+    spawn_job(app, &peer_id, batch, |batch| async move {
+        file_send::send_message(&batch, plan.identity, plan.target, plan.info).await
+    }).await
 }
 
 #[tauri::command]
 async fn pair(app: AppHandle, peer_id: String) -> Result<Value, String> {
-    call(app, "pair", json!({ "peerId": peer_id })).await
+    let plan = route_to(&app, &peer_id).await?;
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    let paired_peer = peer_id.clone();
+    spawn_job(app, &peer_id, Arc::new(file_send::Batch::control()), |batch| async move {
+        file_send::request_pair(&batch, plan.identity, &plan.target, plan.info).await?;
+        tauri::async_runtime::spawn_blocking(move || receiver.commit_pair(&paired_peer, &plan.target.alias))
+            .await.map_err(|error| error.to_string())?
+    }).await
 }
 
 #[tauri::command]
@@ -176,12 +199,10 @@ async fn set_trust(
     auto_receive: Option<bool>,
     revoke: Option<bool>,
 ) -> Result<Value, String> {
-    call(
-        app,
-        "set_trust",
-        json!({ "peerId": peer_id, "autoReceive": auto_receive, "revoke": revoke }),
-    )
-    .await
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.change_trust(&peer_id, auto_receive, revoke.unwrap_or(false)))
+        .await.map_err(|error| error.to_string())??;
+    Ok(Value::Null)
 }
 
 #[tauri::command]
@@ -431,30 +452,49 @@ async fn send_files(app: AppHandle, peer_id: String, paths: Vec<PathBuf>) -> Res
 async fn start_file_send(
     app: AppHandle, peer_id: String, files: Vec<selection::TransferFile>, previous: Option<file_send::PreviousReceipt>,
 ) -> Result<Value, String> {
-    let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
-    let plan = call(app.clone(), "begin_native_send", json!({ "peerId": peer_id })).await?;
-    let plan: NativeSendPlan = serde_json::from_value(plan).map_err(|error| error.to_string())?;
-    let job = plan.job_id.clone();
+    let plan = route_to(&app, &peer_id).await?;
     let batch = Arc::new(file_send::Batch::new(&peer_id, files, &plan.target));
-    app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?.insert(job.clone(), batch.clone());
+    spawn_job(app, &peer_id, batch, |batch| async move {
+        file_send::send(batch, plan.identity, plan.target, plan.info, previous).await
+    }).await
+}
+
+async fn route_to(app: &AppHandle, peer: &str) -> Result<NativeSendPlan, String> {
+    let info = app.state::<Arc<incoming::Receiver>>().announcement();
+    let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+    let identity = tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data))
+        .await.map_err(|error| error.to_string())??;
+    let target = app.state::<peers::Peers>().target(peer, &identity, &info).await?;
+    Ok(NativeSendPlan { identity, target, info })
+}
+
+async fn spawn_job<F, Task>(
+    app: AppHandle,
+    peer_id: &str,
+    batch: Arc<file_send::Batch>,
+    action: F,
+) -> Result<Value, String>
+where
+    F: FnOnce(Arc<file_send::Batch>) -> Task + Send + 'static,
+    Task: std::future::Future<Output = Result<(), String>> + Send + 'static,
+{
+    let reserved = call(app.clone(), "begin_native_job", json!({ "peerId": peer_id })).await?;
+    let id = reserved.as_str().ok_or("Missing transfer job ID")?.to_owned();
+    app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?.insert(id.clone(), batch.clone());
+    let job = id.clone();
     tauri::async_runtime::spawn(async move {
-        let result = async {
-            let identity = tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data))
-                .await.map_err(|error| error.to_string())??;
-            file_send::send(batch.clone(), identity, plan.target, plan.info, previous).await
-        }.await;
-        let error = result.err();
+        let error = action(batch.clone()).await.err();
         batch.finish(error.as_deref());
         let saved = call(app.clone(), "finish_native_send", json!({
-            "jobId": plan.job_id, "records": batch.snapshot(), "error": error,
+            "jobId": job, "records": batch.snapshot(), "error": error,
         })).await;
         if saved.is_ok() {
             if let Ok(mut active) = app.state::<NativeSends>().0.lock() {
-                active.remove(&plan.job_id);
+                active.remove(&job);
             }
         }
     });
-    Ok(json!(job))
+    Ok(json!(id))
 }
 
 #[tauri::command]
@@ -497,13 +537,7 @@ fn start_discovery(
     tx: tokio::sync::mpsc::Sender<Value>, mut rx: tokio::sync::mpsc::Receiver<Value>,
 ) {
     tauri::async_runtime::spawn(async move {
-        let info = match call(app.clone(), "registration_info", Value::Null).await {
-            Ok(info) => info,
-            Err(error) => {
-                service.set_warning(Some(error));
-                return;
-            }
-        };
+        let info = app.state::<Arc<incoming::Receiver>>().announcement();
         let identity = match tauri::async_runtime::spawn_blocking(move || identity::Identity::load(&data)).await {
             Ok(Ok(identity)) => identity,
             Ok(Err(error)) => {
@@ -518,9 +552,9 @@ fn start_discovery(
         tauri::async_runtime::spawn(async move {
             let mut peers = Vec::with_capacity(32);
             while rx.recv_many(&mut peers, 32).await != 0 {
-                let batch = Value::Array(std::mem::take(&mut peers));
-                if call(app.clone(), "remember_multicast", batch).await.is_err() {
-                    break;
+                let directory = app.state::<peers::Peers>();
+                for observation in peers.drain(..) {
+                    directory.observe(observation, false);
                 }
             }
         });
@@ -545,6 +579,8 @@ fn main() {
             let (peer_tx, peer_rx) = tokio::sync::mpsc::channel::<Value>(64);
             let (receiver, listener, worker) = tauri::async_runtime::block_on(receive_boot::start(&data, &cache, peer_tx.clone()))
                 .map_err(std::io::Error::other)?;
+            let own = receiver.announcement()["fingerprint"].as_str().ok_or_else(|| std::io::Error::other("Missing receiver identity"))?.to_owned();
+            app.manage(peers::Peers::new(own));
             app.manage(receiver);
             app.manage(Mutex::new(listener));
             app.manage(worker);

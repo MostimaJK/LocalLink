@@ -13,13 +13,17 @@ const transport = new LocalSend({
   accept: async offer => {
     process.stdout.write(JSON.stringify({ offered: true, names: offer.files.map(file => file.name) }) + '\n');
     if (sendMode === 'hold') return new Promise(() => {});
-    return sendMode === 'accept';
+    return sendMode === 'accept' || sendMode === 'approve_control';
+  },
+  pair: async peer => {
+    process.stdout.write(JSON.stringify({ pairedPeer: peer.id }) + '\n');
+    return sendMode === 'approve_control';
   },
   lookupReceipt: (peer, id) => receipts.get(peer + ':' + id),
   result: record => {
     if (record.status !== 'received') return;
     if (record.authenticated && record.receiptId) receipts.set(record.peerId + ':' + record.receiptId, record);
-    process.stdout.write(JSON.stringify({ received: record.path, authenticated: record.authenticated }) + '\n');
+    process.stdout.write(JSON.stringify({ received: record.path, authenticated: record.authenticated, text: record.text }) + '\n');
   },
   port: 0,
   discovery: discoveryPort !== 0,

@@ -218,20 +218,17 @@ function startSend(peerId, files, retryMap) {
   return startJob(() => transport.sendBatch(peerId, paths, { names, retryMap }));
 }
 
-async function reserveNativeSend(peerId) {
-  httpsPeer(peerId);
-  const peer = await transport.reachable(peerId);
-  if (peer.protocol !== 'https') throw new Error('This preview can send to HTTPS peers only');
+function reserveNativeJob(peerId) {
+  if (typeof peerId !== 'string' || !peerId.startsWith('localsend:') || peerId.length > 138) {
+    throw new Error('Invalid peer identity');
+  }
   if ([...nativeSends.values()].includes(peerId) ||
       [...transport.outgoing.values()].some(batch => batch.peerId === peerId)) {
     throw new Error('A transfer to this device is already running');
   }
   const job = reserveJob();
   nativeSends.set(job.id, peerId);
-  const { ip, port, fingerprint, localAddress, routeLabel } = peer;
-  const streamDigest = peer.locallink?.streamDigest === 1;
-  const receipts = peer.locallink?.receipts === 1;
-  return { jobId: job.id, target: { ip, port, fingerprint, localAddress, routeLabel, streamDigest, receipts }, info: transport.info() };
+  return job.id;
 }
 
 function finishNativeSend({ jobId, records, error }) {
@@ -416,11 +413,12 @@ async function dispatch(method, args) {
       else throw new Error('Invalid trust permission');
       return null;
     }
-    case 'begin_native_send': return reserveNativeSend(args.peerId);
+    case 'begin_native_job': return reserveNativeJob(args.peerId);
     case 'finish_native_send': return finishNativeSend(args);
     case 'retry_source': {
-      const { peerId, path, name, diskIdentity, receiptId } = retrySource(args.id);
+      const { peerId, path, name, kind, text, diskIdentity, receiptId } = retrySource(args.id);
       const result = { peerId, path, name };
+      if (kind === 'text' && typeof text === 'string') result.text = text;
       if (typeof diskIdentity === 'string' && /^[a-f0-9-]{36}$/.test(receiptId)) {
         result.previous = { diskIdentity, receiptId };
       }

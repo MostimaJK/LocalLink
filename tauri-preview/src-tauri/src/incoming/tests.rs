@@ -142,15 +142,15 @@ async fn desktop_boot_uses_rust_for_pairing_trusted_text_and_file_receives() {
     assert_eq!(pair["peerId"], peer_id);
     assert!(receiver.pause().is_err());
     let observed = tokio::time::timeout(Duration::from_secs(5), peers.recv()).await.unwrap().unwrap();
-    worker.request("remember_multicast", json!([observed])).unwrap();
+    let directory = crate::peers::Peers::new(registered["fingerprint"].as_str().unwrap().to_owned());
+    assert_eq!(directory.observe(observed, false).as_deref(), Some(peer_id.as_str()));
     assert!(receiver.decide(serde_json::from_value(pair["id"].clone()).unwrap(), true));
     assert_eq!(legacy.next().await["paired"], true);
 
-    let snapshot = worker.request("snapshot", Value::Null).unwrap();
-    assert!(snapshot["peers"].as_array().unwrap().iter().any(|entry| {
+    assert!(directory.snapshot(&receiver).unwrap().iter().any(|entry| {
         entry["userId"] == peer_id && entry["trust"]["paired"] == true
     }));
-    worker.request("set_trust", json!({ "peerId": peer_id, "autoReceive": true })).unwrap();
+    receiver.change_trust(&peer_id, Some(true), false).unwrap();
     let text = "跨版本自动接收文字";
     legacy.text(text);
     assert_eq!(legacy.next().await["text"], "delivered");

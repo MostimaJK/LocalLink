@@ -169,24 +169,23 @@ test('preview worker transfers in both directions with the existing transport', 
     assert.equal((await request('device_history', { peerId: existingPeerId })).total, 0);
     assert.deepEqual(await fs.readFile(path.join(state.receiveDir, 'from-electron.bin')), returning);
 
-    const native = await request('begin_native_send', { peerId: existingPeerId });
-    assert.equal(native.target.fingerprint, info.fingerprint);
-    assert.equal(native.target.streamDigest, true);
-    assert.equal(native.target.receipts, true);
-    await request('begin_native_send', { peerId: existingPeerId }, /already running/);
+    const unknownToWorker = 'localsend:' + '1'.repeat(64);
+    const nativeId = await request('begin_native_job', { peerId: unknownToWorker });
+    assert.match(nativeId, /^[a-f0-9-]{36}$/);
+    await request('begin_native_job', { peerId: unknownToWorker }, /already running/);
     if (process.platform === 'win32') await request('begin_update', {}, /Finish active transfers/);
     await request('finish_native_send', {
-      jobId: native.jobId,
+      jobId: nativeId,
       error: 'Transfer fixture declined',
       records: [{
-        id: native.jobId, peerId: existingPeerId, direction: 'outgoing', status: 'failed',
+        id: nativeId, peerId: unknownToWorker, direction: 'outgoing', status: 'failed',
         path: source, name: 'native-fixture.bin', startedAt: Date.now(),
-        diskIdentity: '1:2:3:4:5', receiptId: native.jobId,
+        diskIdentity: '1:2:3:4:5', receiptId: nativeId,
       }],
     });
-    assert.deepEqual(await request('retry_source', { id: native.jobId }), {
-      peerId: existingPeerId, path: source, name: 'native-fixture.bin',
-      previous: { diskIdentity: '1:2:3:4:5', receiptId: native.jobId },
+    assert.deepEqual(await request('retry_source', { id: nativeId }), {
+      peerId: unknownToWorker, path: source, name: 'native-fixture.bin',
+      previous: { diskIdentity: '1:2:3:4:5', receiptId: nativeId },
     });
   } finally {
     transport.stop();

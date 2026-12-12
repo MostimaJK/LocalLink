@@ -28,6 +28,11 @@ pub enum UploadFraming {
     LocalLinkDigest,
 }
 
+pub enum LocalLinkControl {
+    Pair,
+    Message,
+}
+
 pub struct LsHttpClientV2 {
     client: reqwest::Client,
 }
@@ -369,6 +374,44 @@ impl LsHttpClientV2 {
             biased;
             _ = cancel.cancelled() => Err(ClientError::Cancelled),
             result = response => result,
+        }
+    }
+
+    /// Sends a LocalLink control message over an authenticated v2 connection.
+    pub async fn locallink_control(
+        &self,
+        kind: LocalLinkControl,
+        ip: &str,
+        port: u16,
+        payload: &serde_json::Value,
+        cancel: CancellationToken,
+    ) -> Result<bool, ClientError> {
+        let (path, expected) = match kind {
+            LocalLinkControl::Pair => ("/locallink-pair", "paired"),
+            LocalLinkControl::Message => ("/locallink-message", "received"),
+        };
+        let url = TargetUrl {
+            version: ApiVersion::V2,
+            protocol: "https",
+            host: ip.to_string(),
+            port,
+            path,
+            params: &[],
+        }.to_string();
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(ClientError::Cancelled),
+            result = async {
+                let res = self.client.post(url).json(payload).send().await?;
+                super::verify_cert_from_res(&res, None)?;
+                if res.status() != StatusCode::OK {
+                    return Err(ClientError::StatusCode(crate::http::StatusCodeError {
+                        status: res.status().as_u16(), message: None,
+                    }));
+                }
+                let response = bounded_json::<serde_json::Value>(res, 1024 * 1024).await?;
+                Ok(response[expected] == true)
+            } => result,
         }
     }
 

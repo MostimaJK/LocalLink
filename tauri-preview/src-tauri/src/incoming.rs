@@ -207,6 +207,22 @@ impl Receiver {
         Ok(Listener { handle, stop: Some(stop), cancel })
     }
 
+    pub fn announcement(&self) -> Value {
+        self.info.lock().expect("receiver info").clone()
+    }
+
+    pub fn trust(&self, peer: &str) -> Result<Value, String> {
+        self.store.trust_for(peer)
+    }
+
+    pub fn change_trust(&self, peer: &str, auto_receive: Option<bool>, revoke: bool) -> Result<(), String> {
+        self.store.change_trust(peer, auto_receive, revoke)
+    }
+
+    pub fn commit_pair(&self, peer: &str, alias: &str) -> Result<(), String> {
+        self.store.pair(peer, alias)
+    }
+
     pub fn configure(&self, root: PathBuf, announcement: Value, observer: mpsc::Sender<Value>) -> Result<(), String> {
         let root = root.canonicalize().map_err(|error| error.to_string())?;
         *self.root.lock().expect("receive root") = root;

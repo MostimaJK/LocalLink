@@ -5,12 +5,12 @@ use http_body::Frame;
 use http_body_util::StreamBody;
 use indexmap::IndexMap;
 use localsend::{
-    http::client::{v2::UploadFraming, ClientError, LsHttpClientV2},
+    http::client::{v2::{LocalLinkControl, UploadFraming}, ClientError, LsHttpClientV2},
     model::{discovery::ProtocolType, transfer::FileDto},
     reqwest::{header::{HeaderMap, HeaderValue}, Body},
 };
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, OpenOptions},
@@ -34,15 +34,29 @@ const TRANSFER_IDLE: Duration = Duration::from_secs(120);
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Target {
-    ip: IpAddr,
-    port: u16,
-    fingerprint: String,
-    local_address: Option<IpAddr>,
-    route_label: Option<String>,
+    pub ip: IpAddr,
+    pub port: u16,
+    pub fingerprint: String,
     #[serde(default)]
-    stream_digest: bool,
+    pub alias: String,
+    pub local_address: Option<IpAddr>,
+    pub route_label: Option<String>,
     #[serde(default)]
-    receipts: bool,
+    pub stream_digest: bool,
+    #[serde(default)]
+    pub receipts: bool,
+    #[serde(default)]
+    pub messages: bool,
+}
+
+impl Target {
+    pub fn client(&self, identity: &Identity) -> Result<LsHttpClientV2, String> {
+        let fingerprint = self.fingerprint.replace(':', "").to_ascii_lowercase();
+        if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("Invalid receiver certificate fingerprint".to_owned());
+        }
+        LsHttpClientV2::for_file_transfer(&identity.private, &identity.cert, fingerprint, self.local_address).map_err(display)
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -54,7 +68,11 @@ pub struct Record {
     peer_id: String,
     direction: &'static str,
     name: String,
-    path: PathBuf,
+    path: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
     started_at: u64,
     status: &'static str,
     size: u64,
@@ -102,12 +120,31 @@ impl Batch {
             let id = Uuid::new_v4();
             Record {
                 id, batch_id, batch_count, peer_id: peer_id.to_owned(), direction: "outgoing",
-                name: file.name, path: file.path, started_at: start + index as u64,
+                name: file.name, path: Some(file.path), kind: None, text: None, started_at: start + index as u64,
                 status: "queued", size: 0, bytes: 0, rate: 0, route_label: target.route_label.clone(), error: None,
                 disk_identity: None, receipt_id: id,
             }
         }).collect();
         Self { records: Mutex::new(records), stop: CancellationToken::new() }
+    }
+
+    pub fn text(peer_id: &str, text: String, target: &Target) -> Self {
+        let id = Uuid::new_v4();
+        let size = text.len() as u64;
+        let start = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        Self {
+            records: Mutex::new(vec![Record {
+                id, batch_id: id, batch_count: 1, peer_id: peer_id.to_owned(), direction: "outgoing",
+                name: "Message".to_owned(), path: None, kind: Some("text"), text: Some(text),
+                started_at: start, status: "awaiting", size, bytes: 0, rate: 0,
+                route_label: target.route_label.clone(), error: None, disk_identity: None, receipt_id: id,
+            }]),
+            stop: CancellationToken::new(),
+        }
+    }
+
+    pub fn control() -> Self {
+        Self { records: Mutex::new(Vec::new()), stop: CancellationToken::new() }
     }
 
     pub fn contains(&self, id: Uuid) -> bool {
@@ -141,14 +178,8 @@ impl Batch {
 pub async fn send(
     batch: std::sync::Arc<Batch>, identity: Identity, target: Target, info: Value, previous: Option<PreviousReceipt>,
 ) -> Result<(), String> {
-    let fingerprint = target.fingerprint.replace(':', "").to_ascii_lowercase();
-    if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("Invalid receiver certificate fingerprint".to_owned());
-    }
-    if info["fingerprint"].as_str() != Some(identity.fingerprint()?.as_str()) {
-        return Err("The transfer service is using a different device identity".to_owned());
-    }
-    let client = LsHttpClientV2::for_file_transfer(&identity.private, &identity.cert, fingerprint, target.local_address).map_err(display)?;
+    check_identity(&identity, &info)?;
+    let client = target.client(&identity)?;
     let ip = target.ip.to_string();
     let mut files = batch.snapshot();
     let single_file = files.len() == 1;
@@ -161,7 +192,7 @@ pub async fn send(
         if !valid_relative(&record.name) {
             return Err("File selection contains an unsupported name".to_owned());
         }
-        let path = record.path.clone();
+        let path = record.path.clone().ok_or("Missing transfer file")?;
         let (reader, size, stamp) = tokio::task::spawn_blocking(move || {
             let reader = open(&path)?;
             let size = reader.metadata()?.len();
@@ -226,7 +257,7 @@ pub async fn send(
                 continue;
             };
             let metadata = &manifest[&id].file;
-            let source = file.path;
+            let source = file.path.ok_or("Missing transfer file")?;
             let reader = tokio::task::spawn_blocking(move || open(&source)).await.map_err(display)?.map_err(display)?;
             let reopened_size = reader.metadata().map_err(display)?.len();
             if reopened_size != metadata.size || (file.disk_identity.is_some() && disk_identity(&reader, reopened_size) != file.disk_identity) {
@@ -268,6 +299,45 @@ pub async fn send(
         let _ = tokio::time::timeout(Duration::from_secs(3), client.cancel(ProtocolType::Https, &ip, target.port, &session.session_id)).await;
     }
     result
+}
+
+pub async fn send_message(batch: &Batch, identity: Identity, target: Target, info: Value) -> Result<(), String> {
+    check_identity(&identity, &info)?;
+    let record = batch.snapshot().into_iter().next().ok_or("Missing message")?;
+    let text = record.text.ok_or("Missing message")?;
+    let client = target.client(&identity)?;
+    let delivered = tokio::time::timeout(TRANSFER_IDLE, client.locallink_control(
+        LocalLinkControl::Message, &target.ip.to_string(), target.port,
+        &json!({ "info": info, "text": text }), batch.stop.clone(),
+    )).await.map_err(|_| "Receiver did not respond to the message")?.map_err(transfer_error)?;
+    if !delivered {
+        return Err("Message was not acknowledged".to_owned());
+    }
+    batch.update(0, |record| {
+        record.status = "delivered";
+        record.bytes = record.size;
+    });
+    Ok(())
+}
+
+pub async fn request_pair(batch: &Batch, identity: Identity, target: &Target, info: Value) -> Result<(), String> {
+    check_identity(&identity, &info)?;
+    let client = target.client(&identity)?;
+    let paired = tokio::time::timeout(Duration::from_secs(95), client.locallink_control(
+        LocalLinkControl::Pair, &target.ip.to_string(), target.port,
+        &json!({ "info": info }), batch.stop.clone(),
+    )).await.map_err(|_| "The other device did not respond to pairing")?.map_err(transfer_error)?;
+    if !paired {
+        return Err("The other device did not approve pairing".to_owned());
+    }
+    Ok(())
+}
+
+fn check_identity(identity: &Identity, info: &Value) -> Result<(), String> {
+    if info["fingerprint"].as_str() != Some(identity.fingerprint()?.as_str()) {
+        return Err("The transfer service is using a different device identity".to_owned());
+    }
+    Ok(())
 }
 
 async fn idle_timeout(mut progress: tokio::sync::watch::Receiver<u64>) {
@@ -426,7 +496,7 @@ mod tests {
             ip: Ipv4Addr::LOCALHOST.into(), port: remote["port"].as_u64().unwrap() as u16,
             fingerprint: remote["fingerprint"].as_str().unwrap().to_owned(),
             local_address: Some(Ipv4Addr::LOCALHOST.into()), route_label: None,
-            stream_digest: true, receipts: true,
+            stream_digest: true, receipts: true, alias: "Legacy".to_owned(), messages: true,
         };
         let source = receiver.directory.join("source.bin");
         let empty = receiver.directory.join("empty.txt");
@@ -495,6 +565,49 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires the legacy test peer and its npm dependencies"]
+    async fn rust_directory_routes_pairing_and_messages_to_a_legacy_peer() {
+        let mut legacy = LegacyPeer::receive("approve_control");
+        let remote = legacy.next().await;
+        let identity = Identity::open(&legacy.directory).unwrap();
+        let own = identity.fingerprint().unwrap();
+        let info = json!({
+            "alias": "Rust control fixture", "version": "2.2", "deviceModel": "win32", "deviceType": "desktop",
+            "fingerprint": own, "port": 53317, "protocol": "https",
+            "locallink": { "messages": 1, "receipts": 1 },
+        });
+        let endpoint = std::net::SocketAddrV4::new(Ipv4Addr::LOCALHOST, remote["port"].as_u64().unwrap() as u16);
+        let discovered = crate::registration::discover(&identity, endpoint, info.clone()).await.unwrap();
+        let directory = crate::peers::Peers::new(own.clone());
+        let peer = directory.observe(discovered, true).unwrap();
+        let target = directory.target(&peer, &identity, &info).await.unwrap();
+        assert!(target.messages && target.receipts && target.stream_digest);
+        assert_eq!(target.ip, IpAddr::V4(Ipv4Addr::LOCALHOST));
+
+        request_pair(&Batch::control(), identity, &target, info.clone()).await.unwrap();
+        assert_eq!(legacy.next().await["pairedPeer"], format!("localsend:{own}"));
+        let state = crate::incoming::Receiver::new(legacy.directory.join("Inbox"), info.clone(),
+            &legacy.directory.join("local-preview.sqlite")).unwrap();
+        assert_eq!(directory.snapshot(&state).unwrap()[0]["trust"], json!({}));
+        state.commit_pair(&peer, &target.alias).unwrap();
+        let peers = directory.snapshot(&state).unwrap();
+        assert_eq!(peers[0]["trust"]["paired"], true);
+        assert_eq!(peers[0]["manualEndpoint"], true);
+
+        let text = "Rust 发出的跨版本消息";
+        let batch = Batch::text(&peer, text.to_owned(), &target);
+        let identity = Identity::load(&legacy.directory).unwrap();
+        send_message(&batch, identity, target, info).await.unwrap();
+        assert_eq!(legacy.next().await["offered"], true);
+        let received = legacy.next().await;
+        assert_eq!(received["authenticated"], true);
+        assert_eq!(received["text"], text);
+        assert_eq!(batch.snapshot()[0].status, "delivered");
+        state.change_trust(&peer, Some(true), false).unwrap();
+        assert_eq!(directory.snapshot(&state).unwrap()[0]["trust"]["autoReceive"], true);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires the legacy test peer and its npm dependencies"]
     async fn sends_verified_files_and_propagates_decline_and_cancel() {
         for mode in ["accept", "reject", "hold"] {
             let mut receiver = LegacyPeer::receive(mode);
@@ -505,7 +618,7 @@ mod tests {
                 ip: Ipv4Addr::LOCALHOST.into(), port: remote["port"].as_u64().unwrap() as u16,
                 fingerprint: remote["fingerprint"].as_str().unwrap().to_owned(),
                 local_address: Some(Ipv4Addr::LOCALHOST.into()), route_label: Some("Loopback".to_owned()),
-                stream_digest: false, receipts: false,
+                stream_digest: false, receipts: false, alias: "LocalSend".to_owned(), messages: false,
             };
             let info = json!({
                 "alias": "Rust transfer fixture", "version": "2.2", "deviceModel": "win32", "deviceType": "desktop",

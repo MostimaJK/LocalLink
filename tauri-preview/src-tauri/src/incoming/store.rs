@@ -57,13 +57,38 @@ impl Store {
         tx.commit().map_err(error)
     }
 
+    pub fn trust_for(&self, peer: &str) -> Result<Value, String> {
+        let current = self.current.lock().map_err(error)?;
+        self.trust(&current, peer)
+    }
+
+    pub fn change_trust(&self, peer: &str, auto_receive: Option<bool>, revoke: bool) -> Result<(), String> {
+        let mut current = self.current.lock().map_err(error)?;
+        let tx = current.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+        let mut trust = self.trust(&tx, peer)?;
+        if trust["paired"] != true {
+            return Err("Pair this device first".to_owned());
+        }
+        if revoke {
+            trust = json!({});
+        } else if let Some(auto_receive) = auto_receive {
+            trust["autoReceive"] = json!(auto_receive);
+        } else {
+            return Err("Invalid trust permission".to_owned());
+        }
+        tx.execute("INSERT INTO peer_trust VALUES (?1, ?2) ON CONFLICT(peer_id) DO UPDATE SET value=excluded.value",
+            (peer, trust.to_string())).map_err(error)?;
+        tx.commit().map_err(error)
+    }
+
     fn trust(&self, current: &Connection, peer: &str) -> Result<Value, String> {
         let local: Option<String> = current.query_row("SELECT value FROM peer_trust WHERE peer_id=?1", [peer], |row| row.get(0))
             .optional().map_err(error)?;
-        match local {
-            Some(value) => serde_json::from_str(&value).map_err(error),
-            None => Ok(self.setting(&format!("locallink.trust.{peer}"))?.unwrap_or_default()),
-        }
+        let value = match local {
+            Some(value) => Some(serde_json::from_str::<Value>(&value).map_err(error)?),
+            None => self.setting(&format!("locallink.trust.{peer}"))?,
+        };
+        Ok(value.filter(Value::is_object).unwrap_or_else(|| json!({})))
     }
 
     fn setting(&self, key: &str) -> Result<Option<Value>, String> {
