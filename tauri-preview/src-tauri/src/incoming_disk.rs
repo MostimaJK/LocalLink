@@ -42,6 +42,11 @@ impl From<io::Error> for Failure {
     }
 }
 
+pub enum Progress {
+    Bytes(u64),
+    Verifying,
+}
+
 pub struct Destination {
     pub path: PathBuf,
     pub disk_identity: Option<String>,
@@ -69,7 +74,7 @@ pub async fn receive<B>(
     upload: Upload<'_>,
     mut body: B,
     cancel: &CancellationToken,
-    mut progress: impl FnMut(u64),
+    mut progress: impl FnMut(Progress),
 ) -> Result<Destination, Failure>
 where
     B: Body<Data = Bytes> + Unpin,
@@ -99,7 +104,7 @@ where
                     .filter(|size| *size <= upload.size).ok_or(Failure::Integrity)?;
                 hash.update(&data);
                 writer.write_all(&data).await?;
-                progress(received);
+                progress(Progress::Bytes(received));
             }
             Err(frame) if upload.stream_digest => {
                 if let Ok(headers) = frame.into_trailers() {
@@ -115,6 +120,7 @@ where
         }
     }
 
+    progress(Progress::Verifying);
     let expected = if upload.stream_digest {
         Some(trailer.as_deref().ok_or(Failure::Integrity)?)
     } else {

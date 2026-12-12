@@ -66,6 +66,10 @@ class LocalSend {
   if(this.closed)throw new Error('Transport stopped');
   this.fingerprint=hash(new crypto.X509Certificate(pem.cert).raw);
   this.pem=pem;
+  if(Number.isInteger(this.opts.externalListenerPort)&&this.opts.externalListenerPort>0&&this.opts.externalListenerPort<=65535){
+   this.port=this.opts.externalListenerPort;
+   return this.info();
+  }
   this.server=https.createServer({key:pem.private,cert:pem.cert,requestCert:true,rejectUnauthorized:false},(req,res)=>{this.route(req,res).catch(error=>{if(!res.headersSent)res.writeHead(400);res.end();this.opts.error?.(error.message);});});
   this.server.requestTimeout=0;this.server.setTimeout(this.idleMs,socket=>socket.destroy());this.server.headersTimeout=15000;
   const listen=port=>new Promise((resolve,reject)=>{this.server.once('error',reject);this.server.listen(port,'0.0.0.0',()=>{this.server.removeListener('error',reject);resolve();});});

@@ -8,6 +8,7 @@ mod identity;
 mod incoming;
 mod incoming_disk;
 mod profile;
+mod receive_boot;
 mod registration;
 mod search;
 mod search_state;
@@ -56,16 +57,24 @@ struct RetrySource {
 
 #[tauri::command]
 async fn snapshot(app: AppHandle) -> Result<Value, String> {
+    let receive = app.state::<Arc<incoming::Receiver>>();
+    let receive_offers = receive.offers();
+    let receive_records = receive.active_records();
     let native_records: Vec<_> = app.state::<NativeSends>().0.lock().map_err(|error| error.to_string())?
         .values().flat_map(|batch| batch.snapshot()).collect();
     let mut snapshot = call(app.clone(), "snapshot", Value::Null).await?;
     if let Some(warning) = app.state::<discovery::Discovery>().warning() {
         snapshot["warning"] = json!(warning);
     }
+    if let Some(offers) = snapshot["offers"].as_array_mut() {
+        offers.extend(receive_offers);
+    }
     if let Some(records) = snapshot["transfers"].as_array_mut() {
         let mut known: HashSet<String> = records.iter().filter_map(|record| record["id"].as_str().map(str::to_owned)).collect();
-        for record in native_records {
-            let record = serde_json::to_value(record).map_err(|error| error.to_string())?;
+        for record in native_records.into_iter()
+            .map(serde_json::to_value).chain(receive_records.into_iter().map(serde_json::to_value))
+        {
+            let record = record.map_err(|error| error.to_string())?;
             if record["id"].as_str().is_some_and(|id| known.insert(id.to_owned())) {
                 records.push(record);
             }
@@ -118,12 +127,20 @@ async fn discover(app: AppHandle, address: String) -> Result<Value, String> {
 
 #[tauri::command]
 async fn decide(app: AppHandle, id: String, accept: bool) -> Result<Value, String> {
+    if let Ok(key) = Uuid::parse_str(&id) {
+        if app.state::<Arc<incoming::Receiver>>().decide(key, accept) {
+            return Ok(Value::Null);
+        }
+    }
     call(app, "decide", json!({ "id": id, "accept": accept })).await
 }
 
 #[tauri::command]
 async fn cancel(app: AppHandle, id: String) -> Result<Value, String> {
     if let Ok(native_id) = Uuid::parse_str(&id) {
+        if app.state::<Arc<incoming::Receiver>>().cancel_record(native_id) {
+            return Ok(json!(true));
+        }
         let state = app.state::<NativeSends>();
         let active = state.0.lock().map_err(|error| error.to_string())?;
         if let Some(batch) = active.values().find(|batch| batch.contains(native_id)) {
@@ -319,9 +336,10 @@ async fn download_update(app: AppHandle) -> Result<(), String> {
 async fn apply_update(app: AppHandle) -> Result<Value, String> {
     let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
     let target = std::env::current_exe().map_err(|error| error.to_string())?;
-    let result = tauri::async_runtime::spawn_blocking({
+    let (result, _paused) = tauri::async_runtime::spawn_blocking({
         let app = app.clone();
         move || {
+            let paused = app.state::<Arc<incoming::Receiver>>().pause()?;
             let staged = with_update(&app, |status| {
                 if status.checking || status.downloading || status.applying {
                     return Err("An update is already in progress".to_owned());
@@ -345,7 +363,7 @@ async fn apply_update(app: AppHandle) -> Result<Value, String> {
                     Ok(())
                 })?;
             }
-            result
+            result.map(|id| (id, paused))
         }
     })
     .await
@@ -456,6 +474,7 @@ async fn import_profile(app: AppHandle) -> Result<Value, String> {
         };
         let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
         let worker = app.state::<Worker>();
+        let _paused = app.state::<Arc<incoming::Receiver>>().pause()?;
         worker.request("begin_profile_import", Value::Null)?;
         let result = profile::capture(&source, &data, identity::validate_profile);
         let _ = worker.request("end_profile_import", Value::Null);
@@ -473,7 +492,10 @@ async fn call(app: AppHandle, method: &'static str, args: Value) -> Result<Value
     .map_err(|error| error.to_string())?
 }
 
-fn start_discovery(app: AppHandle, data: PathBuf, service: discovery::Service) {
+fn start_discovery(
+    app: AppHandle, data: PathBuf, service: discovery::Service,
+    tx: tokio::sync::mpsc::Sender<Value>, mut rx: tokio::sync::mpsc::Receiver<Value>,
+) {
     tauri::async_runtime::spawn(async move {
         let info = match call(app.clone(), "registration_info", Value::Null).await {
             Ok(info) => info,
@@ -493,7 +515,6 @@ fn start_discovery(app: AppHandle, data: PathBuf, service: discovery::Service) {
                 return;
             }
         };
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<Value>(64);
         tauri::async_runtime::spawn(async move {
             let mut peers = Vec::with_capacity(32);
             while rx.recv_many(&mut peers, 32).await != 0 {
@@ -521,10 +542,15 @@ fn main() {
             let data = app.path().app_local_data_dir()?;
             let cache = app.path().app_cache_dir()?;
             app.manage(NativeSearch(Mutex::new(search_state::LocalSearch::open(&data, &cache))));
-            app.manage(Worker::start(&data, &cache));
+            let (peer_tx, peer_rx) = tokio::sync::mpsc::channel::<Value>(64);
+            let (receiver, listener, worker) = tauri::async_runtime::block_on(receive_boot::start(&data, &cache, peer_tx.clone()))
+                .map_err(std::io::Error::other)?;
+            app.manage(receiver);
+            app.manage(Mutex::new(listener));
+            app.manage(worker);
             let (discovery, service) = discovery::Discovery::new();
             app.manage(discovery);
-            start_discovery(app.handle().clone(), data, service);
+            start_discovery(app.handle().clone(), data, service, peer_tx, peer_rx);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -542,6 +568,9 @@ fn main() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 app.state::<discovery::Discovery>().stop();
+                if let Ok(mut listener) = app.state::<Mutex<incoming::Listener>>().lock() {
+                    listener.request_stop();
+                }
                 if let Ok(active) = app.state::<NativeSends>().0.lock() {
                     for batch in active.values() {
                         batch.cancel();

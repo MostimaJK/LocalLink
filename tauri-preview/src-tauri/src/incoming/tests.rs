@@ -56,7 +56,7 @@ async fn native_receiver_checks_stream_digest_and_never_overwrites_existing_file
     let receiver = Receiver::new(receive_path.clone(), info(&fingerprint), &fixture.0.join("preview.sqlite")).unwrap();
     fs::create_dir(receive_path.join("资料")).unwrap();
     fs::write(receive_path.join("资料/file.bin"), "original").unwrap();
-    let listener = receiver.listen(0, server).await.unwrap();
+    let listener = receiver.listen(0, &server).await.unwrap();
 
     let client = fixture.identity("client");
     let sender = client.fingerprint().unwrap();
@@ -87,7 +87,7 @@ async fn native_receiver_checks_stream_digest_and_never_overwrites_existing_file
     drop(receiver);
 
     let receiver = Receiver::new(receive_path.clone(), info(&fingerprint), &fixture.0.join("preview.sqlite")).unwrap();
-    let listener = receiver.listen(0, Identity::load(&fixture.0.join("server")).unwrap()).await.unwrap();
+    let listener = receiver.listen(0, &Identity::load(&fixture.0.join("server")).unwrap()).await.unwrap();
     let client = Identity::load(&fixture.0.join("client")).unwrap();
     let http = LsHttpClientV2::for_file_transfer(&client.private, &client.cert, fingerprint.clone(), None).unwrap();
     let ids = [receipt];
@@ -109,7 +109,7 @@ async fn legacy_locallink_sender_can_upload_to_the_rust_receiver() {
     let fingerprint = server.fingerprint().unwrap();
     let inbox = fixture.0.join("inbox");
     let receiver = Receiver::new(inbox.clone(), info(&fingerprint), &fixture.0.join("preview.sqlite")).unwrap();
-    let listener = receiver.listen(0, server).await.unwrap();
+    let listener = receiver.listen(0, &server).await.unwrap();
     let source = fixture.0.join("資料.txt");
     let contents = "LocalLink legacy sender fixture".as_bytes().repeat(130_000);
     fs::write(&source, &contents).unwrap();
@@ -124,13 +124,71 @@ async fn legacy_locallink_sender_can_upload_to_the_rust_receiver() {
 }
 
 #[tokio::test]
+#[ignore = "requires the staged desktop worker and the legacy test peer"]
+async fn desktop_boot_uses_rust_for_pairing_trusted_text_and_file_receives() {
+    let fixture = Fixture::new();
+    let data = fixture.0.join("profile");
+    let cache = fixture.0.join("cache");
+    let (peer_tx, mut peers) = tokio::sync::mpsc::channel(16);
+    let (receiver, listener, worker) = crate::receive_boot::start(&data, &cache, peer_tx).await.unwrap();
+
+    let registered = worker.request("registration_info", Value::Null).unwrap();
+    assert_eq!(registered["port"], listener.port());
+    let mut legacy = crate::transport_fixture::LegacyPeer::control(listener.port());
+    let sender = legacy.next().await;
+    let peer_id = format!("localsend:{}", sender["fingerprint"].as_str().unwrap());
+    let pair = next_offer(&receiver).await;
+    assert_eq!(pair["kind"], "pair");
+    assert_eq!(pair["peerId"], peer_id);
+    assert!(receiver.pause().is_err());
+    let observed = tokio::time::timeout(Duration::from_secs(5), peers.recv()).await.unwrap().unwrap();
+    worker.request("remember_multicast", json!([observed])).unwrap();
+    assert!(receiver.decide(serde_json::from_value(pair["id"].clone()).unwrap(), true));
+    assert_eq!(legacy.next().await["paired"], true);
+
+    let snapshot = worker.request("snapshot", Value::Null).unwrap();
+    assert!(snapshot["peers"].as_array().unwrap().iter().any(|entry| {
+        entry["userId"] == peer_id && entry["trust"]["paired"] == true
+    }));
+    worker.request("set_trust", json!({ "peerId": peer_id, "autoReceive": true })).unwrap();
+    let text = "跨版本自动接收文字";
+    legacy.text(text);
+    assert_eq!(legacy.next().await["text"], "delivered");
+    assert!(receiver.offers().is_empty());
+    let snapshot = worker.request("snapshot", Value::Null).unwrap();
+    assert!(snapshot["transfers"].as_array().unwrap().iter().any(|record| {
+        record["peerId"] == peer_id && record["kind"] == "text" && record["text"] == text
+    }));
+
+    let file = fixture.0.join("收到.txt");
+    let contents = "LocalLink native receiver desktop fixture";
+    fs::write(&file, contents).unwrap();
+    let mut sending = crate::transport_fixture::LegacyPeer::send(listener.port(), &file);
+    let _ = sending.next().await;
+    let offer = next_offer(&receiver).await;
+    assert_eq!(offer["files"][0]["name"], "收到.txt");
+    assert!(receiver.pause().is_err());
+    assert!(receiver.decide(serde_json::from_value(offer["id"].clone()).unwrap(), true));
+    assert_eq!(sending.next().await["sent"], "delivered");
+    let snapshot = worker.request("snapshot", Value::Null).unwrap();
+    assert!(snapshot["transfers"].as_array().unwrap().iter().any(|record| {
+        record["status"] == "received" && record["name"] == "收到.txt"
+    }));
+    assert_eq!(fs::read_to_string(data.join("Received/收到.txt")).unwrap(), contents);
+    let paused = receiver.pause().unwrap();
+    drop(paused);
+    listener.stop().await;
+    worker.stop();
+}
+
+#[tokio::test]
 async fn native_receiver_rejects_bad_hash_and_retires_cancelled_or_declined_sessions() {
     let fixture = Fixture::new();
     let server = fixture.identity("server");
     let fingerprint = server.fingerprint().unwrap();
     let receive_path = fixture.0.join("inbox");
     let receiver = Receiver::new(receive_path.clone(), info(&fingerprint), &fixture.0.join("preview.sqlite")).unwrap();
-    let listener = receiver.listen(0, server).await.unwrap();
+    let listener = receiver.listen(0, &server).await.unwrap();
     let port = listener.port();
 
     let client = fixture.identity("client");

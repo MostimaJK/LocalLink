@@ -38,6 +38,18 @@ transport.route = (request, response) => {
 transport.start().then(async info => {
   process.stdout.write(JSON.stringify(info) + '\n');
   ready = true;
+  if (sendMode === 'control') {
+    const port = Number(process.argv[5]);
+    const peer = await transport.discover('127.0.0.1:' + port);
+    const result = await transport.request(peer, 'locallink-pair', { info: transport.info() });
+    const input = require('node:readline').createInterface({ input: process.stdin });
+    const words = require('node:events').once(input, 'line');
+    process.stdout.write(JSON.stringify({ paired: result.paired }) + '\n');
+    const [text] = await words;
+    const record = await transport.sendMessage(peer.id, text);
+    process.stdout.write(JSON.stringify({ text: record.status }) + '\n');
+    input.close();
+  }
   if (sendMode === 'send') {
     const port = Number(process.argv[5]);
     const peer = await transport.discover('127.0.0.1:' + port);

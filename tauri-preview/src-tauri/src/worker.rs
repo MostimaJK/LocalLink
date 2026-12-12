@@ -22,8 +22,8 @@ struct Process {
 }
 
 impl Worker {
-    pub fn start(data: &Path, cache: &Path) -> Self {
-        Self(Mutex::new(Process::start(data, cache)))
+    pub fn start(data: &Path, cache: &Path, listener_port: u16) -> Self {
+        Self(Mutex::new(Process::start(data, cache, listener_port)))
     }
 
     pub fn request(&self, method: &str, args: Value) -> Result<Value, String> {
@@ -66,7 +66,7 @@ impl Worker {
 }
 
 impl Process {
-    fn start(data: &Path, cache: &Path) -> Result<Self, String> {
+    fn start(data: &Path, cache: &Path, listener_port: u16) -> Result<Self, String> {
         fs::create_dir_all(data).map_err(|error| error.to_string())?;
         Identity::open(data)?;
         let runtime = assets::extract(cache, "runtime", RUNTIME)?;
@@ -82,6 +82,7 @@ impl Process {
             .env_remove("NODE_PATH")
             .env_remove("LOCALLINK_PREVIEW_LOOPBACK")
             .env("LOCALLINK_NATIVE_DISCOVERY", "1")
+            .env("LOCALLINK_NATIVE_LISTENER_PORT", listener_port.to_string())
             .current_dir(&runtime)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

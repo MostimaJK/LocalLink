@@ -1,7 +1,7 @@
 use serde_json::Value;
 use std::{
     fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     time::Duration,
@@ -25,10 +25,18 @@ impl LegacyPeer {
     }
 
     pub fn send(port: u16, source: &Path) -> Self {
-        Self::launch(None, "send", Some((port, source)))
+        Self::launch(None, "send", Some((port, Some(source))))
     }
 
-    fn launch(discovery_port: Option<u16>, mode: &str, outgoing: Option<(u16, &Path)>) -> Self {
+    pub fn control(port: u16) -> Self {
+        Self::launch(None, "control", Some((port, None)))
+    }
+
+    pub fn text(&mut self, text: &str) {
+        writeln!(self.child.stdin.as_mut().unwrap(), "{text}").unwrap();
+    }
+
+    fn launch(discovery_port: Option<u16>, mode: &str, outgoing: Option<(u16, Option<&Path>)>) -> Self {
         let directory = std::env::temp_dir().join(format!("locallink-network-test-{}", Uuid::new_v4()));
         let peer_data = directory.join("node-peer");
         fs::create_dir_all(&peer_data).unwrap();
@@ -39,7 +47,8 @@ impl LegacyPeer {
             .arg(discovery_port.unwrap_or_default().to_string())
             .arg(mode);
         if let Some((port, source)) = outgoing {
-            command.arg(port.to_string()).arg(source);
+            command.arg(port.to_string());
+            if let Some(source) = source { command.arg(source); }
         }
         let mut child = command
             .env("NODE_PATH", preview.join("sidecar/node_modules"))

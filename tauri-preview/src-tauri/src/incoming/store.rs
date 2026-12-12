@@ -1,9 +1,13 @@
 use super::{millis, Record};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
+use serde_json::{json, Value};
 use std::{path::{Path, PathBuf}, sync::Mutex, time::Duration};
 
-pub struct Store(Mutex<Connection>);
+pub struct Store {
+    current: Mutex<Connection>,
+    imported: Option<Mutex<Connection>>,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,14 +23,60 @@ impl Store {
         connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS transfers (id TEXT PRIMARY KEY, record TEXT NOT NULL, updated INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS receipts (peer_id TEXT NOT NULL, receipt_id TEXT NOT NULL, record TEXT NOT NULL,
-                 PRIMARY KEY(peer_id, receipt_id));",
+                 PRIMARY KEY(peer_id, receipt_id));
+             CREATE TABLE IF NOT EXISTS peer_trust (peer_id TEXT PRIMARY KEY, value TEXT NOT NULL);",
         ).map_err(error)?;
-        Ok(Self(Mutex::new(connection)))
+        let imported_path = database.with_file_name(crate::profile::PROFILE).join("orbit.db");
+        let imported = if imported_path.is_file() {
+            Some(Mutex::new(Connection::open_with_flags(imported_path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(error)?))
+        } else {
+            None
+        };
+        Ok(Self { current: Mutex::new(connection), imported })
+    }
+
+    pub fn should_receive(&self, peer: &str, bytes: u64) -> Result<bool, String> {
+        let current = self.current.lock().map_err(error)?;
+        let trust = self.trust(&current, peer)?;
+        let limit = self.setting("locallink.largeTransferGB")?
+            .or(self.setting("locallink.largeTransferGiB")?)
+            .and_then(|value| value.as_f64()).filter(|number| number.is_finite() && *number > 0.0)
+            .unwrap_or(10.0);
+        Ok(trust["paired"] == true && trust["autoReceive"] == true && bytes as f64 <= limit * 1e9)
+    }
+
+    pub fn pair(&self, peer: &str, alias: &str) -> Result<(), String> {
+        let mut current = self.current.lock().map_err(error)?;
+        let tx = current.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(error)?;
+        if self.trust(&tx, peer)?["paired"] != true {
+            tx.execute(
+                "INSERT INTO peer_trust VALUES (?1, ?2) ON CONFLICT(peer_id) DO UPDATE SET value=excluded.value",
+                (peer, json!({ "paired": true, "alias": alias, "autoReceive": false }).to_string()),
+            ).map_err(error)?;
+        }
+        tx.commit().map_err(error)
+    }
+
+    fn trust(&self, current: &Connection, peer: &str) -> Result<Value, String> {
+        let local: Option<String> = current.query_row("SELECT value FROM peer_trust WHERE peer_id=?1", [peer], |row| row.get(0))
+            .optional().map_err(error)?;
+        match local {
+            Some(value) => serde_json::from_str(&value).map_err(error),
+            None => Ok(self.setting(&format!("locallink.trust.{peer}"))?.unwrap_or_default()),
+        }
+    }
+
+    fn setting(&self, key: &str) -> Result<Option<Value>, String> {
+        let Some(database) = &self.imported else { return Ok(None) };
+        let database = database.lock().map_err(error)?;
+        let value: Option<String> = database.query_row("SELECT value FROM settings WHERE key=?1", [key], |row| row.get(0))
+            .optional().map_err(error)?;
+        Ok(value.map(|value| serde_json::from_str(&value).unwrap_or(Value::String(value))))
     }
 
     pub fn save(&self, record: &Record) -> Result<(), String> {
         let json = serde_json::to_string(record).map_err(error)?;
-        let mut connection = self.0.lock().map_err(error)?;
+        let mut connection = self.current.lock().map_err(error)?;
         let tx = connection.transaction().map_err(error)?;
         tx.execute(
             "INSERT INTO transfers VALUES (?1, ?2, ?3)
@@ -48,7 +98,7 @@ impl Store {
     pub fn confirm(&self, peer: &str, ids: &[String]) -> Result<Vec<String>, String> {
         let mut receipts = Vec::new();
         {
-            let connection = self.0.lock().map_err(error)?;
+            let connection = self.current.lock().map_err(error)?;
             let mut get = connection.prepare("SELECT record FROM receipts WHERE peer_id=?1 AND receipt_id=?2")
                 .map_err(error)?;
             for id in ids {

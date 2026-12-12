@@ -28,6 +28,7 @@ if (typeof preferredDir === 'string' && path.isAbsolute(preferredDir)) {
 }
 mkdirSync(receiveDir, { recursive: true });
 const db = new DatabaseSync(path.join(dataDir, 'preview.sqlite'));
+db.exec('PRAGMA busy_timeout=3000');
 db.exec('CREATE TABLE IF NOT EXISTS transfers (id TEXT PRIMARY KEY, record TEXT NOT NULL, updated INTEGER NOT NULL)');
 const save = db.prepare('INSERT INTO transfers VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET record=excluded.record, updated=excluded.updated');
 const history = db.prepare('SELECT record FROM transfers ORDER BY updated DESC LIMIT 100');
@@ -105,6 +106,8 @@ const configured = {
 };
 let networkNotice = '';
 if (process.env.LOCALLINK_NATIVE_DISCOVERY === '1') configured.discovery = false;
+const nativePort = Number(process.env.LOCALLINK_NATIVE_LISTENER_PORT);
+if (Number.isInteger(nativePort) && nativePort > 0 && nativePort <= 65535) configured.externalListenerPort = nativePort;
 if (process.env.LOCALLINK_PREVIEW_LOOPBACK === '1') {
   configured.port = 0;
   configured.discovery = false;

@@ -1,6 +1,6 @@
 mod store;
 
-use crate::{file_send, identity::Identity, incoming_disk::{self, Failure, Upload}};
+use crate::{file_send, identity::Identity, incoming_disk::{self, Failure, Progress, Upload}};
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::{body::Incoming, Method, Request, Response, StatusCode};
@@ -17,7 +17,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -34,6 +34,8 @@ struct OfferedFile {
     file_name: String,
     size: u64,
     sha256: Option<String>,
+    file_type: Option<String>,
+    preview: Option<String>,
     #[serde(default)]
     stream_digest: bool,
 }
@@ -55,8 +57,13 @@ pub struct Record {
     name: String,
     size: u64,
     bytes: u64,
+    rate: u64,
     started_at: u64,
     direction: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
     status: &'static str,
     authenticated: bool,
     route_remote: String,
@@ -69,6 +76,7 @@ struct Entry {
     file: OfferedFile,
     token: Uuid,
     record: Record,
+    started: Option<Instant>,
 }
 
 struct Pending {
@@ -79,6 +87,7 @@ struct Pending {
 }
 
 struct Session {
+    root: PathBuf,
     address: PeerIp,
     authenticated: Option<String>,
     files: IndexMap<String, Entry>,
@@ -89,18 +98,20 @@ struct Session {
 impl Session {
     fn reserved(&self) -> u64 {
         self.files.values()
-            .filter(|entry| matches!(entry.record.status, "queued" | "receiving"))
+            .filter(|entry| matches!(entry.record.status, "queued" | "receiving" | "verifying"))
             .map(|entry| entry.record.size.saturating_sub(entry.record.bytes))
             .sum()
     }
 
     fn active(&self) -> bool {
-        self.files.values().any(|entry| matches!(entry.record.status, "queued" | "receiving"))
+        self.files.values().any(|entry| matches!(entry.record.status, "queued" | "receiving" | "verifying"))
     }
 }
 
 #[derive(Default)]
 struct State {
+    paused: bool,
+    active_requests: usize,
     pending: HashMap<Uuid, Pending>,
     deciding: HashMap<Uuid, (String, u64)>,
     sessions: HashMap<Uuid, Session>,
@@ -108,9 +119,10 @@ struct State {
 }
 
 pub struct Receiver {
-    root: PathBuf,
+    root: Mutex<PathBuf>,
     info: Mutex<Value>,
     state: Mutex<State>,
+    observer: Mutex<Option<mpsc::Sender<Value>>>,
     store: Arc<store::Store>,
 }
 
@@ -125,12 +137,13 @@ impl Listener {
         self.handle.port()
     }
 
+    #[cfg(test)]
     pub async fn stop(mut self) {
         self.request_stop();
         self.handle.wait_stopped().await;
     }
 
-    fn request_stop(&mut self) {
+    pub fn request_stop(&mut self) {
         self.cancel.cancel();
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -148,17 +161,18 @@ impl Receiver {
     pub fn new(root: PathBuf, info: Value, database: &Path) -> Result<Arc<Self>, String> {
         std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
         Ok(Arc::new(Self {
-            root: root.canonicalize().map_err(|error| error.to_string())?,
+            root: Mutex::new(root.canonicalize().map_err(|error| error.to_string())?),
             info: Mutex::new(info),
             state: Mutex::new(State::default()),
+            observer: Mutex::new(None),
             store: Arc::new(store::Store::open(database)?),
         }))
     }
 
-    pub async fn listen(self: &Arc<Self>, port: u16, identity: Identity) -> Result<Listener, String> {
+    pub async fn listen(self: &Arc<Self>, port: u16, identity: &Identity) -> Result<Listener, String> {
         let fingerprint = identity.fingerprint()?;
         let (stop, stop_rx) = oneshot::channel();
-        let tls = TlsConfig { cert: identity.cert, private_key: identity.private };
+        let tls = TlsConfig { cert: identity.cert.clone(), private_key: identity.private.clone() };
         let info = ClientInfo {
             alias: String::new(), version: "2.2".to_owned(), device_model: None, device_type: None,
             token: fingerprint,
@@ -193,11 +207,58 @@ impl Receiver {
         Ok(Listener { handle, stop: Some(stop), cancel })
     }
 
+    pub fn configure(&self, root: PathBuf, announcement: Value, observer: mpsc::Sender<Value>) -> Result<(), String> {
+        let root = root.canonicalize().map_err(|error| error.to_string())?;
+        *self.root.lock().expect("receive root") = root;
+        *self.observer.lock().expect("receive observer") = Some(observer);
+        *self.info.lock().expect("receiver info") = announcement;
+        Ok(())
+    }
+
+    pub fn pause(self: &Arc<Self>) -> Result<Pause, String> {
+        let mut state = self.state.lock().expect("receiver state");
+        if state.paused || state.active_requests != 0 || !state.sessions.is_empty() {
+            return Err("Finish active incoming transfers before continuing".to_owned());
+        }
+        state.paused = true;
+        Ok(Pause(self.clone()))
+    }
+
+    fn activity(self: &Arc<Self>) -> Option<Activity> {
+        let mut state = self.state.lock().expect("receiver state");
+        if state.paused { return None; }
+        state.active_requests += 1;
+        Some(Activity(self.clone()))
+    }
+
+    pub fn active_records(&self) -> Vec<Record> {
+        let state = self.state.lock().expect("receiver state");
+        state.sessions.values().flat_map(|session| session.files.values())
+            .filter(|entry| matches!(entry.record.status, "queued" | "receiving" | "verifying"))
+            .map(|entry| entry.record.clone()).collect()
+    }
+
+    pub fn cancel_record(&self, id: Uuid) -> bool {
+        let records = {
+            let mut state = self.state.lock().expect("receiver state");
+            let Some((batch, session)) = state.sessions.iter_mut().find(|(_, session)| {
+                session.files.values().any(|entry| entry.record.id == id && matches!(entry.record.status, "queued" | "receiving" | "verifying"))
+            }) else { return false };
+            let batch = *batch;
+            let records = stop_session(session, "Cancelled", "cancelled");
+            retire(&mut state, batch);
+            records
+        };
+        for record in records { self.persist_in_background(record); }
+        true
+    }
+
     pub fn offers(&self) -> Vec<Value> {
         self.state.lock().expect("receiver state").pending.values()
             .map(|entry| entry.offer.clone()).collect()
     }
 
+    #[cfg(test)]
     pub fn records(&self) -> Vec<Record> {
         let state = self.state.lock().expect("receiver state");
         state.sessions.values().flat_map(|session| session.files.values())
@@ -215,10 +276,20 @@ impl Receiver {
     }
 
     async fn route(self: Arc<Self>, request: Request<Incoming>, client: RequestClientInfo) -> Response<DispatchBody> {
+        if self.info.lock().expect("receiver info")["alias"].as_str().is_none() {
+            return response(StatusCode::SERVICE_UNAVAILABLE, None);
+        }
         let path = request.uri().path().strip_prefix(ROOT);
+        let _activity = if matches!(path, Some("prepare-upload" | "upload" | "cancel" | "locallink-message" | "locallink-pair")) {
+            let Some(activity) = self.activity() else { return response(StatusCode::CONFLICT, None) };
+            Some(activity)
+        } else { None };
         match (request.method(), path) {
             (&Method::GET, Some("info")) => self.info(),
-            (&Method::POST, Some("register")) => self.info(),
+            (&Method::POST, Some("register")) => self.register(request, client).await,
+            (&Method::POST, Some("locallink-pair")) => self.pair(request, client).await,
+            (&Method::POST, Some("locallink-message")) => self.message(request, client).await,
+            (&Method::POST, Some("locallink-clipboard" | "speed-upload" | "speed-download")) => response(StatusCode::FORBIDDEN, None),
             (&Method::POST, Some("prepare-upload")) => self.prepare(request, client).await,
             (&Method::POST, Some("upload")) => self.upload(request, client).await,
             (&Method::POST, Some("cancel")) => self.cancel(request, client).await,
@@ -229,6 +300,117 @@ impl Receiver {
 
     fn info(&self) -> Response<DispatchBody> {
         response(StatusCode::OK, Some(self.info.lock().expect("receiver info").clone()))
+    }
+
+    async fn register(&self, request: Request<Incoming>, client: RequestClientInfo) -> Response<DispatchBody> {
+        let Ok(info) = json_body::<Value>(request.into_body(), 1024 * 1024).await else {
+            return response(StatusCode::BAD_REQUEST, None);
+        };
+        self.observe(&info, client.peer_ip());
+        self.info()
+    }
+
+    fn observe(&self, info: &Value, address: PeerIp) {
+        if !valid_peer(info) { return; }
+        if let Some(observer) = self.observer.lock().expect("receive observer").as_ref() {
+            let _ = observer.try_send(json!({ "info": info, "ip": address.ip }));
+        }
+    }
+
+    async fn approve_automatically(&self, peer: &str, total: u64, proven: bool) -> bool {
+        if !proven { return false; }
+        let peer = peer.to_owned();
+        let store = self.store.clone();
+        matches!(tokio::task::spawn_blocking(move || store.should_receive(&peer, total)).await, Ok(Ok(true)))
+    }
+
+    async fn pair(
+        self: &Arc<Self>, request: Request<Incoming>, client: RequestClientInfo,
+    ) -> Response<DispatchBody> {
+        let Ok(body) = json_body::<ControlMessage>(request.into_body(), 1024 * 1024).await else {
+            return response(StatusCode::BAD_REQUEST, None);
+        };
+        let Some(fingerprint) = claimed_peer(&body.info) else {
+            return response(StatusCode::FORBIDDEN, None);
+        };
+        if certified(&client).as_deref() != Some(fingerprint.as_str()) {
+            return response(StatusCode::FORBIDDEN, None);
+        }
+        let address = client.peer_ip();
+        let peer = format!("localsend:{fingerprint}");
+        let alias = display_alias(&body.info, address);
+        self.observe(&body.info, address);
+        let id = Uuid::new_v4();
+        let offer = json!({
+            "id": id, "peerId": peer, "kind": "pair", "alias": alias,
+            "fingerprint": fingerprint, "files": [],
+        });
+        if let Err(status) = self.prompt(id, fingerprint, offer, false).await {
+            return response(status, None);
+        }
+        let store = self.store.clone();
+        if !matches!(tokio::task::spawn_blocking(move || store.pair(&peer, &alias)).await, Ok(Ok(()))) {
+            return response(StatusCode::INTERNAL_SERVER_ERROR, None);
+        }
+        response(StatusCode::OK, Some(json!({ "paired": true })))
+    }
+
+    async fn message(
+        self: &Arc<Self>, request: Request<Incoming>, client: RequestClientInfo,
+    ) -> Response<DispatchBody> {
+        let Ok(body) = json_body::<ControlMessage>(request.into_body(), 1024 * 1024).await else {
+            return response(StatusCode::BAD_REQUEST, None);
+        };
+        let Some(fingerprint) = claimed_peer(&body.info) else {
+            return response(StatusCode::BAD_REQUEST, None);
+        };
+        let Some(text) = body.text.filter(|text| !text.trim().is_empty() && text.len() <= 65536) else {
+            return response(StatusCode::BAD_REQUEST, None);
+        };
+        let size = text.len() as u64;
+        let address = client.peer_ip();
+        let verified = certified(&client);
+        let proven = verified.as_deref() == Some(fingerprint.as_str());
+        let peer = format!("localsend:{fingerprint}");
+        self.observe(&body.info, address);
+        let id = Uuid::new_v4();
+        let offer = json!({
+            "id": id, "kind": "receive", "peerId": peer, "alias": display_alias(&body.info, address),
+            "authenticatedPeerId": if proven { Some(&peer) } else { None },
+            "ip": address.to_string(), "total": size,
+            "files": [{ "name": text.chars().take(160).collect::<String>(), "size": size }],
+        });
+        let automatic = self.approve_automatically(&peer, size, proven).await;
+        let key = verified.unwrap_or_else(|| address.to_string());
+        if let Err(status) = self.prompt(id, key, offer, automatic).await {
+            return response(status, None);
+        }
+        let record = Record {
+            id, batch_id: id, batch_count: 1, peer_id: peer, receipt_id: None, name: "Message".to_owned(),
+            size, bytes: size, rate: 0, started_at: millis(), direction: "incoming", status: "received",
+            kind: Some("text"), text: Some(text), authenticated: proven,
+            route_remote: address.to_string(), path: None, disk_identity: None, error: None,
+        };
+        if self.save(record).await.is_err() { return response(StatusCode::INTERNAL_SERVER_ERROR, None); }
+        response(StatusCode::OK, Some(json!({ "received": true })))
+    }
+
+    async fn prompt(
+        self: &Arc<Self>, id: Uuid, key: String, offer: Value, automatic: bool,
+    ) -> Result<(), StatusCode> {
+        let (decision, choice) = oneshot::channel();
+        {
+            let mut state = self.state.lock().expect("receiver state");
+            if busy(&state, &key) {
+                return Err(StatusCode::CONFLICT);
+            }
+            state.pending.insert(id, Pending { sender: key, offer, decision, reserved: 0 });
+        }
+        let _guard = PendingGuard { receive: self.clone(), id };
+        if automatic {
+            self.decide(id, true);
+        }
+        wait_decision(choice).await
     }
 
     async fn prepare(
@@ -260,36 +442,37 @@ impl Receiver {
                 return response(StatusCode::BAD_REQUEST, None);
             }
         }
+        self.observe(&manifest.info, address);
         let id = Uuid::new_v4();
-        let alias: String = manifest.info["alias"].as_str().unwrap_or("Nearby device").chars().take(100).collect();
+        let alias = display_alias(&manifest.info, address);
+        let automatic = self.approve_automatically(&peer, total, proven).await;
         let (decision_tx, choice) = oneshot::channel();
-        let free = incoming_disk::free_bytes(&self.root).unwrap_or(0);
-        {
+        let root = self.root.lock().expect("receive root").clone();
+        let free = incoming_disk::free_bytes(&root).unwrap_or(0);
+        let free_bytes = {
             let mut state = self.state.lock().expect("receiver state");
-            if state.pending.len() + state.sessions.len() + state.deciding.len() >= MAX_SESSIONS
-                || state.deciding.values().any(|(sender, _)| sender == &key)
-                || state.pending.values().any(|offer| offer.sender == key)
-            {
+            if busy(&state, &key) {
                 return response(StatusCode::CONFLICT, None);
             }
             let free_bytes = unreserved(&state, free);
-            if total > free_bytes {
-                return response(StatusCode::INSUFFICIENT_STORAGE, None);
-            }
             let files: Vec<_> = manifest.files.values().map(|file| json!({ "name": file.file_name, "size": file.size })).collect();
             let offer = json!({
                 "kind": "receive", "id": id, "alias": alias, "ip": address.to_string(), "peerId": peer,
                 "authenticatedPeerId": if proven { Some(&peer) } else { None },
                 "files": files, "total": total, "freeBytes": free_bytes,
             });
-            state.pending.insert(id, Pending { sender: key.clone(), decision: decision_tx, offer, reserved: total });
-        }
+            state.pending.insert(id, Pending { sender: key.clone(), decision: decision_tx, offer, reserved: total.min(free_bytes) });
+            free_bytes
+        };
         let _guard = PendingGuard { receive: self.clone(), id };
-        if !matches!(tokio::time::timeout(DECISION_TIMEOUT, choice).await, Ok(Ok(true))) {
-            return response(StatusCode::FORBIDDEN, None);
+        if automatic && total <= free_bytes {
+            self.decide(id, true);
+        }
+        if let Err(status) = wait_decision(choice).await {
+            return response(status, None);
         }
 
-        let free = incoming_disk::free_bytes(&self.root).unwrap_or(0);
+        let free = incoming_disk::free_bytes(&root).unwrap_or(0);
         let mut state = self.state.lock().expect("receiver state");
         state.deciding.remove(&id);
         if total > unreserved(&state, free) {
@@ -304,14 +487,14 @@ impl Receiver {
             let record = Record {
                 id: Uuid::new_v4(), batch_id: id, batch_count: count, peer_id: peer.clone(),
                 receipt_id: proven.then(|| file_id.clone()), name: file.file_name.clone(),
-                size: file.size, bytes: 0, started_at: start + index as u64, direction: "incoming",
-                status: "queued", authenticated: proven, route_remote: address.to_string(),
+                size: file.size, bytes: 0, rate: 0, started_at: start + index as u64, direction: "incoming",
+                status: "queued", kind: None, text: None, authenticated: proven, route_remote: address.to_string(),
                 path: None, disk_identity: None, error: None,
             };
             tokens.insert(file_id.clone(), token);
-            files.insert(file_id, Entry { file, token, record });
+            files.insert(file_id, Entry { file, token, record, started: None });
         }
-        state.sessions.insert(id, Session { address, authenticated, files,
+        state.sessions.insert(id, Session { root, address, authenticated, files,
             cancel: CancellationToken::new(), used_at: Instant::now() });
         response(StatusCode::OK, Some(json!({ "sessionId": id, "files": tokens })))
     }
@@ -325,7 +508,7 @@ impl Receiver {
             query.get("fileId"),
             query.get("token").and_then(|id| Uuid::parse_str(id).ok()),
         ) else { return response(StatusCode::BAD_REQUEST, None) };
-        let (name, size, sha256, stream_digest, cancel) = {
+        let (root, name, size, sha256, stream_digest, text_file, cancel) = {
             let mut state = self.state.lock().expect("receiver state");
             let Some(session) = state.sessions.get_mut(&id).filter(|session| matches_client(session, &client)) else {
                 return response(StatusCode::FORBIDDEN, None);
@@ -337,13 +520,18 @@ impl Receiver {
                 return response(StatusCode::CONFLICT, None);
             }
             entry.record.status = "receiving";
-            session.used_at = Instant::now();
-            (entry.file.file_name.clone(), entry.file.size, entry.file.sha256.clone(), entry.file.stream_digest, session.cancel.clone())
+            let now = Instant::now();
+            entry.started = Some(now);
+            session.used_at = now;
+            let text_file = entry.file.file_type.as_deref() == Some("text/plain")
+                && entry.file.preview.is_some() && entry.file.size <= 1024 * 1024;
+            (session.root.clone(), entry.file.file_name.clone(), entry.file.size, entry.file.sha256.clone(),
+                entry.file.stream_digest, text_file, session.cancel.clone())
         };
         let mut guard = UploadGuard { receive: self.clone(), id, file: file_id.clone(), finished: false };
         let result = incoming_disk::receive(
-            &self.root, Upload { name: &name, size, sha256: sha256.as_deref(), stream_digest },
-            request.into_body(), &cancel, |bytes| self.progress(id, file_id, bytes),
+            &root, Upload { name: &name, size, sha256: sha256.as_deref(), stream_digest },
+            request.into_body(), &cancel, |progress| self.progress(id, file_id, progress),
         ).await;
         let status = match &result {
             Ok(_) => StatusCode::OK,
@@ -352,7 +540,13 @@ impl Receiver {
             Err(Failure::Timeout) => StatusCode::REQUEST_TIMEOUT,
             Err(Failure::Io(_)) => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        let record = self.complete(id, file_id, result);
+        let text = if text_file {
+            match &result {
+                Ok(file) => read_message(&file.path, size).await,
+                Err(_) => None,
+            }
+        } else { None };
+        let record = self.complete(id, file_id, result, text);
         guard.finished = true;
         if let Some(record) = record {
             if self.save(record).await.is_err() {
@@ -362,26 +556,38 @@ impl Receiver {
         response(status, None)
     }
 
-    fn progress(&self, id: Uuid, file_id: &str, bytes: u64) {
+    fn progress(&self, id: Uuid, file_id: &str, progress: Progress) {
         let mut state = self.state.lock().expect("receiver state");
         if let Some(session) = state.sessions.get_mut(&id) {
             session.used_at = Instant::now();
             if let Some(entry) = session.files.get_mut(file_id) {
-                entry.record.bytes = bytes;
+                match progress {
+                    Progress::Bytes(bytes) => {
+                        entry.record.bytes = bytes;
+                        if let Some(started) = entry.started {
+                            entry.record.rate = (u128::from(bytes) * 1000 / started.elapsed().as_millis().max(1)) as u64;
+                        }
+                    }
+                    Progress::Verifying => entry.record.status = "verifying",
+                }
             }
         }
     }
 
-    fn complete(&self, id: Uuid, file_id: &str, result: Result<incoming_disk::Destination, Failure>) -> Option<Record> {
+    fn complete(&self, id: Uuid, file_id: &str, result: Result<incoming_disk::Destination, Failure>, text: Option<String>) -> Option<Record> {
         let mut state = self.state.lock().expect("receiver state");
         let session = state.sessions.get_mut(&id)?;
         let entry = session.files.get_mut(file_id)?;
-        if entry.record.status != "receiving" { return None; }
+        if !matches!(entry.record.status, "receiving" | "verifying") { return None; }
         match result {
             Ok(result) => {
                 entry.record.status = "received";
                 entry.record.path = Some(result.path);
                 entry.record.disk_identity = result.disk_identity;
+                if let Some(text) = text {
+                    entry.record.kind = Some("text");
+                    entry.record.text = Some(text);
+                }
             }
             Err(error) => {
                 entry.record.status = if matches!(error, Failure::Cancelled) { "cancelled" } else { "failed" };
@@ -463,6 +669,59 @@ impl Receiver {
     }
 }
 
+#[derive(Deserialize)]
+struct ControlMessage {
+    info: Value,
+    text: Option<String>,
+}
+
+pub struct Pause(Arc<Receiver>);
+
+impl Drop for Pause {
+    fn drop(&mut self) {
+        self.0.state.lock().expect("receiver state").paused = false;
+    }
+}
+
+struct Activity(Arc<Receiver>);
+
+impl Drop for Activity {
+    fn drop(&mut self) {
+        self.0.state.lock().expect("receiver state").active_requests -= 1;
+    }
+}
+
+fn busy(state: &State, key: &str) -> bool {
+    state.pending.len() + state.sessions.len() + state.deciding.len() >= MAX_SESSIONS
+        || state.deciding.values().any(|(sender, _)| sender == key)
+        || state.pending.values().any(|offer| offer.sender == key)
+}
+
+async fn wait_decision(choice: oneshot::Receiver<bool>) -> Result<(), StatusCode> {
+    match tokio::time::timeout(DECISION_TIMEOUT, choice).await {
+        Ok(Ok(true)) => Ok(()),
+        _ => Err(StatusCode::FORBIDDEN),
+    }
+}
+
+fn valid_peer(info: &Value) -> bool {
+    info["alias"].as_str().is_some_and(|alias| alias.encode_utf16().count() <= 100)
+        && info["version"].as_str().is_some_and(|version| version.starts_with("2.") && version.len() <= 64)
+        && info["port"].as_u64().is_some_and(|port| (1..=65535).contains(&port))
+        && matches!(info["protocol"].as_str(), Some("http" | "https"))
+        && info["fingerprint"].as_str().is_some_and(|value| !value.is_empty() && value.encode_utf16().count() <= 128)
+}
+
+fn claimed_peer(info: &Value) -> Option<String> {
+    if !valid_peer(info) { return None; }
+    info["fingerprint"].as_str().map(normalize)
+}
+
+fn display_alias(info: &Value, address: PeerIp) -> String {
+    info["alias"].as_str().filter(|alias| !alias.is_empty())
+        .map(|alias| alias.chars().take(100).collect()).unwrap_or_else(|| address.to_string())
+}
+
 struct PendingGuard {
     receive: Arc<Receiver>,
     id: Uuid,
@@ -486,7 +745,7 @@ struct UploadGuard {
 impl Drop for UploadGuard {
     fn drop(&mut self) {
         if !self.finished {
-            if let Some(record) = self.receive.complete(self.id, &self.file, Err(Failure::Io("Sender disconnected".to_owned()))) {
+            if let Some(record) = self.receive.complete(self.id, &self.file, Err(Failure::Io("Sender disconnected".to_owned())), None) {
                 self.receive.persist_in_background(record);
             }
         }
@@ -530,6 +789,16 @@ fn certified(client: &RequestClientInfo) -> Option<String> {
 
 fn normalize(value: &str) -> String {
     value.replace(':', "").to_ascii_lowercase()
+}
+
+async fn read_message(path: &Path, size: u64) -> Option<String> {
+    use tokio::io::AsyncReadExt;
+    let file = tokio::fs::File::open(path).await.ok()?;
+    let mut data = Vec::new();
+    if file.take(size + 1).read_to_end(&mut data).await.ok()? as u64 != size {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&data).into_owned())
 }
 
 fn millis() -> u64 {
