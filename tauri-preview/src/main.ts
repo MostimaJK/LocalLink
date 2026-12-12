@@ -1,5 +1,16 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import '../../desktop/src/styles/variables.css'
+import '../../desktop/src/styles/themes/light.css'
+import '../../desktop/src/styles/themes/dark.css'
+import '../../desktop/src/styles/themes/dark-purple.css'
+import '../../desktop/src/styles/themes/midnight.css'
+import '../../desktop/src/styles/themes/nord.css'
+import '../../desktop/src/styles/themes/sunset.css'
+import '../../desktop/src/styles/themes/seasonal-spring.css'
+import '../../desktop/src/styles/themes/seasonal-summer.css'
+import '../../desktop/src/styles/themes/seasonal-fall.css'
+import '../../desktop/src/styles/themes/seasonal-winter.css'
 import './style.css'
 
 createApp(App).mount('#app')

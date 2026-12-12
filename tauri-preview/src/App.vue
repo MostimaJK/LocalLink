@@ -4,6 +4,21 @@ import { desktop, type PreviewSnapshot, type HistoryCounts, type SearchResult } 
 
 import ShareQr from './ShareQr.vue'
 
+const themeOptions = [
+  ['system', 'System'], ['light', 'Light'], ['dark', 'Dark'], ['dark-purple', 'Dark purple'],
+  ['midnight', 'Midnight'], ['nord', 'Nord'], ['sunset', 'Sunset'],
+  ['seasonal-spring', 'Spring'], ['seasonal-summer', 'Summer'],
+  ['seasonal-fall', 'Fall'], ['seasonal-winter', 'Winter'],
+]
+const darkMode = matchMedia('(prefers-color-scheme: dark)')
+const savedTheme = localStorage.getItem('locallink.preview.theme')
+const theme = ref(themeOptions.some(([value]) => value === savedTheme) ? savedTheme! : 'system')
+function updateTheme() {
+  document.documentElement.dataset.theme = theme.value === 'system' ? (darkMode.matches ? 'dark' : 'light') : theme.value
+  localStorage.setItem('locallink.preview.theme', theme.value)
+}
+watch(theme, updateTheme, { immediate: true })
+
 const view = ref<PreviewSnapshot>()
 const peerId = ref('')
 const address = ref('')
@@ -123,6 +138,7 @@ async function deleteHistory() {
 }
 
 onMounted(() => {
+  darkMode.addEventListener('change', updateTheme)
   void refresh()
   desktop.onFilesDropped(paths => { selected.value = paths }).then(stop => {
     if (disposed) stop()
@@ -130,6 +146,7 @@ onMounted(() => {
   }).catch(problem => { error.value = String(problem) })
 })
 onUnmounted(() => {
+  darkMode.removeEventListener('change', updateTheme)
   disposed = true
   clearTimeout(timer)
   detach?.()
@@ -140,6 +157,11 @@ onUnmounted(() => {
   <header class="title">
     <div><strong>LocalLink</strong><small>Windows preview</small></div>
     <button v-if="view && !view.profileImported && !view.restartRequired" :disabled="busy" @click="act(desktop.importProfile)">Import Electron profile</button>
+    <label>Theme
+      <select v-model="theme" aria-label="Theme">
+        <option v-for="[value, label] in themeOptions" :key="value" :value="value">{{ label }}</option>
+      </select>
+    </label>
     <span>{{ view?.alias ?? 'Starting transfer service…' }}</span>
   </header>
   <main>

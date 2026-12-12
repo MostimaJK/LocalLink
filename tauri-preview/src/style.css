@@ -1,15 +1,15 @@
 * { box-sizing: border-box }
 :root {
   font: 14px/1.45 "Segoe UI", sans-serif;
-  color: #242c3c;
-  background: #f6f8fc;
+  color: var(--text-primary, #242c3c);
+  background: var(--bg-base, #f6f8fc);
   color-scheme: light dark;
-  --panel: #fff;
-  --line: #dfe5f0;
-  --muted: #586680;
-  --accent: #355bd4;
-  --selected: #eaf0ff;
-  --warning: #ab3028;
+  --panel: var(--bg-surface, #fff);
+  --line: var(--border-subtle, #dfe5f0);
+  --muted: var(--text-secondary, #586680);
+  --accent: var(--accent-primary, #355bd4);
+  --selected: var(--bg-active, #eaf0ff);
+  --warning: var(--accent-danger, #ab3028);
 }
 body { margin: 0 }
 button, input { font: inherit; color: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); padding: 8px 12px }
@@ -41,10 +41,8 @@ small, .dim, footer { color: var(--muted) }
 .warning { color: var(--warning); overflow-wrap: anywhere }
 footer { padding-top: 18px; overflow-wrap: anywhere }
 footer span { display: block }
-@media (prefers-color-scheme: dark) {
-  :root { color: #e4ebfa; background: #111725; --panel: #192133; --line: #343e54; --muted: #b2bfda; --accent: #526fe5; --selected: #26365e; --warning: #ffaaa2 }
-}
-
+:root[data-theme='light'] { color-scheme: light }
+:root:not([data-theme='light']) { color-scheme: dark }
 .offer label { display: block; margin: 6px 0 }
 .offer canvas { display: block; max-width: 100%; image-rendering: pixelated }
 .offer canvas[style*="display: none"] { display: none }

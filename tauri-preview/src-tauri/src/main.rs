@@ -22,7 +22,8 @@ async fn snapshot(app: AppHandle) -> Result<Value, String> {
     let snapshot = call(app.clone(), "snapshot", Value::Null).await?;
     static ACKNOWLEDGED: AtomicBool = AtomicBool::new(false);
     if !ACKNOWLEDGED.load(Ordering::Acquire) {
-        if let Some(id) = std::env::args().find_map(|argument| argument.strip_prefix("--locallink-update-id=").map(str::to_owned)) {
+        let update_id = std::env::args().find_map(|argument| argument.strip_prefix("--locallink-update-id=").map(str::to_owned));
+        if let Some(id) = update_id {
             let target = std::env::current_exe().map_err(|error| error.to_string())?;
             call(app.clone(), "update_ready", json!({
                 "id": id, "target": target, "current": app.package_info().version.to_string()
