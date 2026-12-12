@@ -4,25 +4,26 @@
 
 Share files, folders and text between Windows and Mac computers on the same local network. Each device has its own conversation and transfer history.
 
-[Download the latest release](https://github.com/MostimaJK/LocalLink/releases/latest) · [What's new in 1.2.2](docs/RELEASE-NOTES-1.2.2.md)
+**[LocalLink 1.2.5](https://github.com/MostimaJK/LocalLink/releases/tag/v1.2.5)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.2.5.md)
 
-![Received files with actions to open each file or its folder](docs/screenshots/received-en.png)
+![Sent and received files in LocalLink 1.2.5](docs/screenshots/desktop-125-en.png)
 
 ## Download
 
-Choose a package from the [GitHub Releases page](https://github.com/MostimaJK/LocalLink/releases).
+| Platform | Download | Size |
+| --- | --- | ---: |
+| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-Setup-1.2.5.exe) | 120.2 MiB |
+| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-1.2.5-Portable.exe) | 109.6 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-1.2.5-arm64.dmg) | 125.9 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-1.2.5-x64.dmg) | 132.5 MiB |
 
-| Computer | Package |
-| --- | --- |
-| Windows x64 | `LocalLink-Setup-1.2.2.exe` or `LocalLink-1.2.2-Portable.exe` |
-| Mac with Apple silicon | `LocalLink-1.2.2-arm64.dmg` |
-| Intel Mac | `LocalLink-1.2.2-x64.dmg` |
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
-The release includes SHA256SUMS.txt for all four packages. Windows builds are unsigned. Mac builds use ad-hoc signatures and have not been notarized by Apple. On Mac, open the matching DMG and drag LocalLink to Applications.
+## What's new in 1.2.5
 
-Folders transfer directly and retain their relative paths. If delivery confirmation is lost between two desktops running 1.0.8 or later, retry checks the receiver’s saved copy before uploading again. If nearby discovery is unavailable, open **Connect device** to copy the address and port for a manual connection. [Release notes](docs/RELEASE-NOTES-1.2.2.md)
-
-If a 1.0.7 Windows update downloads but does not restart, exit LocalLink completely and run the verified Setup in the update folder, or replace the old Portable executable with the new Portable package.
+- **Windows transfers.** Rust handles file checksums and upload reads on x64. LocalLink falls back to Node.js if the native module is unavailable. macOS continues to use Node.js.
+- **Conversations.** Consecutive transfers share a timestamp. Neutral file bubbles and language-specific Chinese fonts improve readability in dark mode.
+- **Portable edition.** The Windows portable download now uses 7z compression. It extracts on each launch.
 
 In the Windows Setup edition, open **Settings → About → Check for updates** and choose **Download, install and restart**. Finish active transfers first. If installation is interrupted, return to About to review the result and retry the verified package.
 
@@ -69,8 +70,8 @@ The manual **Build and test macOS candidates** workflow builds on both architect
 
 ## Limitations
 
-Desktop folder transfers and file batches have no fixed entry count. Incoming batches above 10 GB require confirmation by default, including trusted devices. The threshold is configurable. Desktop builds send folder contents directly with relative paths and skip empty folders. Update both LocalLink peers for directory support. Interrupted files restart from the beginning. A completed file can be acknowledged on retry. Calls remain in the legacy transport. Tested with 600 MiB loopback transfer, not 50 GB or full physical cross-platform validation. No mobile binaries.
+Desktop folder transfers and file batches have no fixed entry count. Incoming batches above 10 GB require confirmation by default, including trusted devices. The threshold is configurable. Desktop builds send folder contents directly with relative paths and skip empty folders. Update both LocalLink peers for directory support. Interrupted files restart from the beginning. A completed file can be acknowledged on retry. Calls remain in the legacy transport. Local HTTPS tests between 1.2.3 and 1.2.5 verified transfers over 10 GiB in both directions. Real-world speeds depend on the network and devices. No mobile binaries.
 
 ## Licensing
 
-Based on Orbit, inspired by LocalSend; no official affiliation. Retained [MIT license](LICENSE), [dependency notices](desktop/THIRD-PARTY-NOTICES.txt) and [security policy](SECURITY.md). See the [1.2.2 release notes](docs/RELEASE-NOTES-1.2.2.md).
+Based on Orbit, inspired by LocalSend; no official affiliation. Retained [MIT license](LICENSE), [dependency notices](desktop/THIRD-PARTY-NOTICES.txt) and [security policy](SECURITY.md). See also [Rust notices](desktop/RUST-NOTICES.txt) and the [Google Sans license](desktop/src/fonts/google-sans/OFL.txt).
