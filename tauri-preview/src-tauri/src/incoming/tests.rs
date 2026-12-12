@@ -149,7 +149,12 @@ async fn desktop_boot_uses_rust_for_pairing_trusted_text_and_file_receives() {
     assert!(directory.snapshot(&receiver).unwrap().iter().any(|entry| {
         entry["userId"] == peer_id && entry["trust"]["paired"] == true
     }));
-    receiver.change_trust(&peer_id, Some(true), false).unwrap();
+    legacy.text("跨版本首次接收");
+    let receipt = next_offer(&receiver).await;
+    assert_eq!(receipt["mayRemember"], true);
+    assert!(receiver.decide_receipt(serde_json::from_value(receipt["id"].clone()).unwrap(), true, true).unwrap());
+    assert_eq!(legacy.next().await["text"], "delivered");
+    assert_eq!(receiver.trust(&peer_id).unwrap()["autoReceive"], true);
     let text = "跨版本自动接收文字";
     legacy.text(text);
     assert_eq!(legacy.next().await["text"], "delivered");

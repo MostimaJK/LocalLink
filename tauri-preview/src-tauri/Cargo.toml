@@ -34,7 +34,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 url = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
-windows-sys = { version = "0.61", features = ["Win32_Networking_WinHttp", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Networking_WinHttp", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 zip = { version = "2.4.2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]

@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { desktop, type DeviceEntry, type PreviewSnapshot } from '../desktop'
 import type { Locale } from './bridge'
-import DeviceIcon from './DeviceIcon.vue'
+import ShellIcon from './ShellIcon.vue'
 import { label, words } from './labels'
 
 type Scope = 'nearby' | 'favorites' | 'history'
@@ -203,12 +203,12 @@ async function copyEndpoint(endpoint: string) {
   <div class="device-sidebar">
     <div class="search-container">
       <div class="search-input-wrapper">
-        <DeviceIcon name="Search" />
+        <ShellIcon name="Search" />
         <input v-model="query" class="search-input" type="search" maxlength="256"
           :placeholder="say('搜尋裝置 / 檔案', '搜索设备 / 文件', 'Search devices / files')"
           :aria-label="say('搜尋裝置 / 檔案', '搜索设备 / 文件', 'Search devices / files')">
         <button id="btn-toggle-sidebar" type="button" :title="say('收合側欄', '折叠侧栏', 'Collapse sidebar')" @click="emit('collapse')">
-          <DeviceIcon name="ChevronsLeft" />
+          <ShellIcon name="ChevronsLeft" />
         </button>
       </div>
     </div>
@@ -227,17 +227,17 @@ async function copyEndpoint(endpoint: string) {
         <button id="btn-add-friend" type="button" @click="openConnect">{{ t('s15') }}</button>
         <button id="btn-all-friends" type="button" @click="emit('history')">{{ t('s16') }}</button>
         <button type="button" data-phone-share class="ll-device-refresh" :title="t('s22')" :aria-label="t('s22')" @click="emit('share')">
-          <DeviceIcon name="QrCode" />
+          <ShellIcon name="QrCode" />
         </button>
         <button type="button" data-device-refresh class="ll-device-refresh" :title="say('重新搜尋裝置', '刷新设备', 'Refresh devices')"
           :aria-label="say('重新搜尋裝置', '刷新设备', 'Refresh devices')" :aria-busy="refreshing" :disabled="refreshing" @click="refresh">
-          <DeviceIcon name="RefreshCw" />
+          <ShellIcon name="RefreshCw" />
         </button>
       </div>
       <p class="device-hint">{{ tab?.hint }}</p>
       <div v-if="groupRows.length" class="ll-group-members">
         <button v-for="(row, index) in groupRows" :key="index" class="list-row" type="button" @click="emit('select', browserGroup!.id)">
-          <span class="avatar avatar-md list-row-avatar"><DeviceIcon :name="row.icon" /></span>
+          <span class="avatar avatar-md list-row-avatar"><ShellIcon :name="row.icon" /></span>
           <span class="list-row-info"><span class="list-row-title">{{ row.name }}</span><span class="list-row-subtitle">{{ row.subtitle }}</span></span>
         </button>
       </div>
@@ -245,7 +245,7 @@ async function copyEndpoint(endpoint: string) {
         <button class="list-row" :class="{ active: activeId === device.userId }" :data-id="device.userId"
           :aria-pressed="activeId === device.userId" type="button" @click="emit('select', device.userId)" @contextmenu.prevent="edit(device)">
           <span class="avatar avatar-md list-row-avatar" style="position:relative">
-            <DeviceIcon :name="deviceIcon(device)" />
+            <ShellIcon :name="deviceIcon(device)" />
             <span class="status-indicator orbit-presence-badge" :class="isNearby(device) ? 'online' : 'offline'"
               :title="isNearby(device) ? say('在線', '在线', 'Online') : say('離線', '离线', 'Offline')">
               <svg class="orbit-presence-glyph" viewBox="0 0 16 16" aria-hidden="true">
@@ -261,7 +261,7 @@ async function copyEndpoint(endpoint: string) {
         </button>
         <button type="button" class="device-favorite" :data-favorite-id="device.userId" :aria-pressed="Boolean(metadata(device)?.favorite)"
           :aria-label="metadata(device)?.favorite ? say('取消收藏', '取消收藏', 'Remove favorite') : say('收藏裝置', '收藏设备', 'Favorite device')"
-          :disabled="pending.has(device.userId)" @click="favorite(device)"><DeviceIcon name="Star" /></button>
+          :disabled="pending.has(device.userId)" @click="favorite(device)"><ShellIcon name="Star" /></button>
       </div>
       <div v-if="!rows.length && !groupRows.length" class="device-empty">{{ search ? t('s41') : tab?.empty }}</div>
     </div>

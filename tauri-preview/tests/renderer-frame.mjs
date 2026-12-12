@@ -31,14 +31,44 @@ try {
     const offline = { userId: 'localsend:offline', username: 'Offline laptop', ip: '', deviceType: 'laptop',
       nearby: false, localLinkClient: false, trust: {}, metadata: { favorite: true } }
     const share = { roomId: 'room1', members: [{ number: 7, platform: 'Browser' }], pairedCount: 1, messages: [] }
-    const snapshot = { peers: [near], devices: [near, offline], port: 53317, shareAddresses: ['192.168.1.10'], share }
+    const received = 'localsend:desktop'
+    const history = Array.from({ length: 101 }, (_, i) => ({
+      id: `file-${i}`, name: `File ${i}.txt`, peerId: received, direction: 'incoming', status: 'received',
+      size: 33, startedAt: 1_780_000_000_000 + (101 - i) * 1_000, path: `C:/Received/File ${i}.txt`,
+    }))
+    const offers = [{ id: 'offer1', kind: 'receive', alias: near.username, peerId: received,
+      total: 5, freeBytes: 900, mayRemember: true, files: [{ name: 'proposal.txt', size: 5 }] }]
+    const snapshot = { peers: [near], devices: [near, offline], port: 53317, shareAddresses: ['192.168.1.10'], share,
+      offers, transfers: history.slice(0, 5) }
+    window.transferCalls = []
     window.orbitAPI = {
       platform: 'win32',
       getAppVersion: () => '1.2.3',
       dbGetSetting: key => ({ settings: { theme: 'light' }, 'locallink.language': 'zh-Hans' })[key],
       send: (event, action) => window.actions.push([event, action]),
+      onFilesDropped: listener => {
+        window.droppedFiles = listener
+        return () => { delete window.droppedFiles }
+      },
       previewCall: async (command, args) => {
         switch (command) {
+          case 'conversation_records': {
+            const rows = args.peerId === received ? history.filter(entry => entry.name.toLowerCase().includes(args.query.toLowerCase())) : []
+            return { records: rows.slice(args.offset, args.offset + 100), more: rows.length > args.offset + 100 }
+          }
+          case 'decide':
+            snapshot.offers = offers.filter(offer => offer.id !== args.id)
+            window.transferCalls.push([command, args])
+            return
+          case 'pick_files':
+            return ['C:/fixture/manual.txt']
+          case 'pick_folder':
+            return ['C:/fixture/folder']
+          case 'send_text':
+          case 'send_files':
+          case 'open_transfer_file':
+            window.transferCalls.push([command, args])
+            return 'job1'
           case 'snapshot':
           case 'rediscover':
             return snapshot
@@ -93,6 +123,42 @@ try {
   await page.locator('#ll-device-address').fill('192.168.1.2')
   await page.locator('#ll-connect-submit').click()
   await page.waitForFunction(() => document.querySelector('#test-conversation').textContent === 'localsend:desktop')
+  await page.locator('[data-transfer-id=file-0]').waitFor()
+  await page.locator('.ll-timeline [data-offer-id=offer1] input[type=checkbox]').check()
+  await page.locator('.ll-receipt-accept').click()
+  await page.locator('[data-offer-id=offer1]').waitFor({ state: 'detached' })
+  const timeline = page.locator('.ll-timeline')
+  await timeline.evaluate(node => { node.scrollTop = 187 })
+  await page.waitForFunction(() => document.querySelector('.ll-timeline').scrollTop === 187)
+  const input = page.locator('#ll-message-input')
+  await input.fill('仍在编辑')
+  await device('offline').click()
+  await page.getByText(/设备离线/).waitFor()
+  await page.waitForFunction(() => document.querySelector('#ll-message-input').value === '')
+  await device('desktop').click()
+  await page.waitForFunction(() => document.querySelector('#ll-message-input').value === '仍在编辑')
+  await page.waitForFunction(() => document.querySelector('.ll-timeline').scrollTop === 187)
+  await input.press('Enter')
+  await page.waitForFunction(() => document.querySelector('#ll-message-input').value === '')
+  await page.locator('#localsend-send').click()
+  await page.locator('#ll-send-folder').click()
+  await page.evaluate(() => window.droppedFiles(['C:/fixture/dropped.txt']))
+  await page.getByText('dropped.txt').waitFor()
+  await page.locator('.ll-composer .ll-file-main .ll-send').click()
+  await page.getByText('dropped.txt').waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '加载更早记录' }).click()
+  await page.locator('[data-transfer-id=file-100]').waitFor()
+  assert.equal(await page.locator('[data-transfer-id=file-0]').count(), 0)
+  await page.getByRole('button', { name: '较新记录' }).click()
+  await page.locator('[data-transfer-id=file-0]').getByRole('button', { name: '在文件夹中显示' }).click()
+  assert.deepEqual(await page.evaluate(() => window.transferCalls), [
+    ['decide', { id: 'offer1', accept: true, remember: true }],
+    ['send_text', { peerId: 'localsend:desktop', text: '仍在编辑' }],
+    ['send_files', { peerId: 'localsend:desktop', paths: ['C:/fixture/manual.txt'] }],
+    ['send_files', { peerId: 'localsend:desktop', paths: ['C:/fixture/folder'] }],
+    ['send_files', { peerId: 'localsend:desktop', paths: ['C:/fixture/dropped.txt'] }],
+    ['open_transfer_file', { id: 'file-0', reveal: true }],
+  ])
   await page.locator('[data-device-refresh]').click()
   await page.getByText(/持续更新/).waitFor()
   await page.locator('#btn-toggle-sidebar').click()
@@ -110,7 +176,7 @@ try {
     ['window-controls', 'minimize'], ['window-controls', 'maximize'], ['window-controls', 'close'],
   ])
   assert.deepEqual(errors, [])
-  console.log('Original frame, device scopes, search, metadata edits, discovery and browser room selection passed')
+  console.log('Original frame, device list, draft/scroll restoration, history paging, approval, and send controls passed')
 } finally {
   await browser?.close()
   await server?.close()

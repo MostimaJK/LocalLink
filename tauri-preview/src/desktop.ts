@@ -12,6 +12,7 @@ export interface DeviceEntry {
   ip: string
   deviceType?: string | null
   nearby?: boolean
+  manualEndpoint?: boolean
   localLinkClient: boolean
   trust: { paired?: boolean; autoReceive?: boolean }
   metadata?: DeviceMetadata
@@ -29,6 +30,39 @@ export interface BrowserShare {
 import { invoke as invokeTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
+export interface TransferRecord {
+  id: string
+  peerId?: string
+  name: string
+  bytes?: number
+  size?: number
+  rate?: number
+  startedAt?: number
+  direction: string
+  status: string
+  kind?: string
+  legacy?: boolean
+  text?: string
+  path?: string | null
+  error?: string | null
+  batchId?: string
+  batchCount?: number
+}
+
+export interface TransferOffer {
+  id: string
+  kind: 'pair' | 'receive'
+  peerId?: string
+  fingerprint?: string
+  alias: string
+  ip?: string
+  total?: number
+  freeBytes?: number
+  largeThreshold?: number | null
+  mayRemember?: boolean
+  files: { name: string; size: number; preview?: string | null }[]
+}
+
 export interface PreviewSnapshot {
   alias: string
   port: number
@@ -45,8 +79,8 @@ export interface PreviewSnapshot {
   peers: DeviceEntry[]
   devices?: DeviceEntry[]
   discoveredPeerId?: string
-  offers: { id: string; kind: 'pair' | 'receive'; fingerprint?: string; alias: string; files: { name: string; size: number }[] }[]
-  transfers: { id: string; name: string; bytes?: number; size?: number; direction: string; status: string; legacy?: boolean; text?: string; error?: string }[]
+  offers: TransferOffer[]
+  transfers: TransferRecord[]
   jobs: { id: string; state: string; error?: string }[]
 }
 
@@ -77,7 +111,9 @@ export interface PreviewDesktop {
   pair(peerId: string): Promise<string>
   setTrust(peerId: string, autoReceive?: boolean, revoke?: boolean): Promise<void>
   sendFiles(peerId: string, paths: string[]): Promise<string>
-  decide(id: string, accept: boolean): Promise<void>
+  decide(id: string, accept: boolean, remember?: boolean): Promise<void>
+  conversationRecords(peerId: string, query: string, offset: number): Promise<{ records: TransferRecord[]; more: boolean }>
+  openTransferFile(id: string, reveal: boolean): Promise<void>
   retry(id: string): Promise<string>
   cancel(id: string): Promise<boolean>
   onFilesDropped(callback: (paths: string[]) => void): Promise<() => void>
@@ -118,7 +154,9 @@ export const desktop: PreviewDesktop = {
   pair: peerId => invoke('pair', { peerId }),
   setTrust: (peerId, autoReceive, revoke) => invoke('set_trust', { peerId, autoReceive, revoke }),
   sendFiles: (peerId, paths) => invoke('send_files', { peerId, paths }),
-  decide: (id, accept) => invoke('decide', { id, accept }),
+  decide: (id, accept, remember) => invoke('decide', { id, accept, remember }),
+  conversationRecords: (peerId, query, offset) => invoke('conversation_records', { peerId, query, offset }),
+  openTransferFile: (id, reveal) => invoke('open_transfer_file', { id, reveal }),
   retry: id => invoke('retry', { id }),
   cancel: id => invoke('cancel', { id }),
   onFilesDropped: async callback => electron?.previewCall

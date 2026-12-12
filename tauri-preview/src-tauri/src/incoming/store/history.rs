@@ -51,6 +51,36 @@ impl Store {
         rows.map(|row| serde_json::from_str(&row.map_err(error)?).map_err(error)).collect()
     }
 
+    pub fn conversation(&self, peer_id: &str, query: &str, offset: u32) -> Result<Value, String> {
+        if !peer_id.starts_with("localsend:") || peer_id.len() > 138 || query.chars().count() > 256 {
+            return Err("Invalid conversation selection".to_owned());
+        }
+        let db = self.current.lock().map_err(error)?;
+        let mut select = db.prepare(
+            "SELECT record FROM transfers
+             WHERE json_extract(record, '$.peerId') = ?1
+               AND (?2 = '' OR instr(lower(json_extract(record,'$.name')), lower(?2)) > 0)
+             ORDER BY json_extract(record, '$.startedAt') DESC, id DESC
+             LIMIT 101 OFFSET ?3",
+        ).map_err(error)?;
+        let rows = select.query_map((peer_id, query.trim(), offset), |row| row.get::<_, String>(0)).map_err(error)?;
+        let mut rows: Vec<Value> = rows.map(|row| serde_json::from_str(&row.map_err(error)?).map_err(error))
+            .collect::<Result<_, _>>()?;
+        let more = rows.len() > 100;
+        rows.truncate(100);
+        Ok(json!({ "records": rows, "more": more }))
+    }
+
+    pub fn transfer_path(&self, id: &str) -> Result<std::path::PathBuf, String> {
+        let db = self.current.lock().map_err(error)?;
+        let path: Option<String> = db.query_row(
+            "SELECT json_extract(record, '$.path') FROM transfers
+             WHERE id = ?1 AND json_extract(record, '$.status') IN ('received','delivered')",
+            [id], |row| row.get::<_, Option<String>>(0),
+        ).optional().map_err(error)?.flatten();
+        path.map(std::path::PathBuf::from).ok_or_else(|| "File is no longer available".to_owned())
+    }
+
     pub fn retry_source(&self, id: &str) -> Result<Value, String> {
         let db = self.current.lock().map_err(error)?;
         let row: Option<String> = db.query_row("SELECT record FROM transfers WHERE id = ?1", [id], |row| row.get(0))

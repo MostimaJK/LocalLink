@@ -82,6 +82,12 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
     }));
     assert!(store.retry_source("interrupted").is_err());
 
+    let conversation = store.conversation(PEER, "", 1).unwrap();
+    assert_eq!(conversation["records"].as_array().unwrap().len(), 1);
+    assert_eq!(conversation["records"][0]["id"], "empty-receipt");
+    assert_eq!(conversation["more"], false);
+    assert_eq!(store.conversation(PEER, "发送", 0).unwrap()["records"][0]["id"], "interrupted");
+    assert!(store.transfer_path("interrupted").is_err());
     let all = store.device_history(json!({ "peerId": PEER })).unwrap();
     assert_eq!(all, json!({ "total": 2, "incoming": 1, "outgoing": 1 }));
     let rejected = store.device_history(json!({ "peerId": PEER, "from": 10, "to": 20, "expected": all })).unwrap();

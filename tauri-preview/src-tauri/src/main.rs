@@ -15,6 +15,7 @@ mod receive_boot;
 mod registration;
 mod search;
 mod search_state;
+mod shell_files;
 mod selection;
 mod update;
 
@@ -194,9 +195,12 @@ async fn search_device_files(app: AppHandle, query: String) -> Result<Vec<String
 }
 
 #[tauri::command]
-async fn decide(app: AppHandle, id: String, accept: bool) -> Result<Value, String> {
+async fn decide(app: AppHandle, id: String, accept: bool, remember: Option<bool>) -> Result<Value, String> {
     if let Ok(key) = Uuid::parse_str(&id) {
-        if app.state::<Arc<incoming::Receiver>>().decide(key, accept) {
+        let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+        let acted = tauri::async_runtime::spawn_blocking(move || receiver.decide_receipt(key, accept, remember.unwrap_or(false)))
+            .await.map_err(|error| error.to_string())??;
+        if acted {
             return Ok(Value::Null);
         }
         if let Some(room) = app.state::<browser_share::Shares>().current().await {
@@ -317,6 +321,20 @@ async fn share_message(app: AppHandle, room_id: Uuid, text: String) -> Result<Va
     let room = app.state::<browser_share::Shares>().current().await
         .filter(|room| room.id == room_id).ok_or("Open a browser share session first")?;
     Ok(json!(room.message(&text)))
+}
+
+#[tauri::command]
+async fn conversation_records(app: AppHandle, peer_id: String, query: String, offset: u32) -> Result<Value, String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.conversation(&peer_id, &query, offset))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn open_transfer_file(app: AppHandle, id: String, reveal: bool) -> Result<(), String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || shell_files::open(&receiver.transfer_path(&id)?, reveal))
+        .await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -483,7 +501,6 @@ fn remember_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, 
     let paths: Vec<_> = paths.into_iter().filter(|path| path.is_file() || path.is_dir()).collect();
     let selected = app.state::<SelectedFiles>();
     let mut selected = selected.0.lock().map_err(|error| error.to_string())?;
-    selected.clear();
     selected.extend(paths.iter().cloned());
     Ok(paths)
 }
@@ -671,7 +688,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, open_transfer_file, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

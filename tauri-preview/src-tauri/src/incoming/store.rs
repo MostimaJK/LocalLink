@@ -28,6 +28,8 @@ impl Store {
         connection.busy_timeout(Duration::from_secs(3)).map_err(error)?;
         connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS transfers (id TEXT PRIMARY KEY, record TEXT NOT NULL, updated INTEGER NOT NULL);
+             CREATE INDEX IF NOT EXISTS transfer_conversation
+                 ON transfers (json_extract(record, '$.peerId'), json_extract(record, '$.startedAt') DESC, id DESC);
              CREATE TABLE IF NOT EXISTS receipts (peer_id TEXT NOT NULL, receipt_id TEXT NOT NULL, record TEXT NOT NULL,
                  PRIMARY KEY(peer_id, receipt_id));
              CREATE TABLE IF NOT EXISTS peer_trust (peer_id TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -48,14 +50,16 @@ impl Store {
         Ok(store)
     }
 
-    pub fn should_receive(&self, peer: &str, bytes: u64) -> Result<bool, String> {
+    pub fn receive_policy(&self, peer: &str, bytes: u64, proven: bool) -> Result<(bool, bool, Option<f64>), String> {
         let current = self.current.lock().map_err(error)?;
-        let trust = self.trust(&current, peer)?;
+        let trust = if proven { self.trust(&current, peer)? } else { Value::Null };
         let limit = self.setting("locallink.largeTransferGB")?
             .or(self.setting("locallink.largeTransferGiB")?)
             .and_then(|value| value.as_f64()).filter(|number| number.is_finite() && *number > 0.0)
             .unwrap_or(10.0);
-        Ok(trust["paired"] == true && trust["autoReceive"] == true && bytes as f64 <= limit * 1e9)
+        let paired = trust["paired"] == true;
+        let large = bytes as f64 > limit * 1e9;
+        Ok((paired && !large && trust["autoReceive"] == true, paired, large.then_some(limit)))
     }
 
     pub fn pair(&self, peer: &str, alias: &str) -> Result<(), String> {

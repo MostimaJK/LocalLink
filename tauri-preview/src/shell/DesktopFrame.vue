@@ -103,6 +103,12 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
 }
+.locallink-original-frame :deep(#chat-container) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 .locallink-original-frame :deep(#app-skeleton[hidden]) {
   display: none;
 }

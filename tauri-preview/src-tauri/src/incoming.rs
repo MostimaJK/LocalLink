@@ -239,6 +239,14 @@ impl Receiver {
         self.store.setting(key)
     }
 
+    pub fn conversation(&self, peer_id: &str, query: &str, offset: u32) -> Result<Value, String> {
+        self.store.conversation(peer_id, query, offset)
+    }
+
+    pub fn transfer_path(&self, id: &str) -> Result<PathBuf, String> {
+        self.store.transfer_path(id)
+    }
+
     pub fn history(&self) -> Result<Vec<Value>, String> {
         self.store.history()
     }
@@ -344,13 +352,24 @@ impl Receiver {
     }
 
     pub fn decide(&self, id: Uuid, accept: bool) -> bool {
+        self.decide_receipt(id, accept, false).unwrap_or(false)
+    }
+
+    pub fn decide_receipt(&self, id: Uuid, accept: bool, remember: bool) -> Result<bool, String> {
         let mut state = self.state.lock().expect("receiver state");
-        let Some(pending) = state.pending.remove(&id) else { return false };
+        let Some(pending) = state.pending.remove(&id) else { return Ok(false) };
         if accept {
             // Keep the reservation until the request installs its session or exits.
             state.deciding.insert(id, (pending.sender, pending.reserved));
         }
-        pending.decision.send(accept).is_ok()
+        let accepted = pending.decision.send(accept).is_ok();
+        drop(state);
+        if accept && accepted && remember && pending.offer["mayRemember"] == true {
+            if let Some(peer) = pending.offer["authenticatedPeerId"].as_str() {
+                self.store.change_trust(peer, Some(true), false)?;
+            }
+        }
+        Ok(accepted)
     }
 
     async fn route(self: Arc<Self>, request: Request<Incoming>, client: RequestClientInfo) -> Response<DispatchBody> {
@@ -395,11 +414,11 @@ impl Receiver {
         }
     }
 
-    async fn approve_automatically(&self, peer: &str, total: u64, proven: bool) -> bool {
-        if !proven { return false; }
+    async fn receive_policy(&self, peer: &str, total: u64, proven: bool) -> (bool, bool, Option<f64>) {
         let peer = peer.to_owned();
         let store = self.store.clone();
-        matches!(tokio::task::spawn_blocking(move || store.should_receive(&peer, total)).await, Ok(Ok(true)))
+        tokio::task::spawn_blocking(move || store.receive_policy(&peer, total, proven))
+            .await.ok().and_then(Result::ok).unwrap_or_default()
     }
 
     async fn pair(
@@ -452,13 +471,14 @@ impl Receiver {
         let peer = format!("localsend:{fingerprint}");
         self.observe(&body.info, address);
         let id = Uuid::new_v4();
+        let (automatic, may_remember, large_threshold) = self.receive_policy(&peer, size, proven).await;
         let offer = json!({
             "id": id, "kind": "receive", "peerId": peer, "alias": display_alias(&body.info, address),
+            "mayRemember": may_remember, "largeThreshold": large_threshold,
             "authenticatedPeerId": if proven { Some(&peer) } else { None },
             "ip": address.to_string(), "total": size,
             "files": [{ "name": text.chars().take(160).collect::<String>(), "size": size }],
         });
-        let automatic = self.approve_automatically(&peer, size, proven).await;
         let key = verified.unwrap_or_else(|| address.to_string());
         if let Err(status) = self.prompt(id, key, offer, automatic).await {
             return response(status, None);
@@ -523,7 +543,7 @@ impl Receiver {
         self.observe(&manifest.info, address);
         let id = Uuid::new_v4();
         let alias = display_alias(&manifest.info, address);
-        let automatic = self.approve_automatically(&peer, total, proven).await;
+        let (automatic, may_remember, large_threshold) = self.receive_policy(&peer, total, proven).await;
         let (decision_tx, choice) = oneshot::channel();
         let root = self.root.lock().expect("receive root").clone();
         let free = incoming_disk::free_bytes(&root).unwrap_or(0);
@@ -538,6 +558,7 @@ impl Receiver {
                 "kind": "receive", "id": id, "alias": alias, "ip": address.to_string(), "peerId": peer,
                 "authenticatedPeerId": if proven { Some(&peer) } else { None },
                 "files": files, "total": total, "freeBytes": free_bytes,
+                "mayRemember": may_remember, "largeThreshold": large_threshold,
             });
             state.pending.insert(id, Pending { sender: key.clone(), decision: decision_tx, offer, reserved: total.min(free_bytes) });
             free_bytes
