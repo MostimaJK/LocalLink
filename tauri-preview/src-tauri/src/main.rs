@@ -5,7 +5,7 @@ mod worker;
 
 use serde_json::{json, Value};
 use std::{collections::HashSet, path::PathBuf, sync::Mutex};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 use worker::Worker;
 
@@ -40,6 +40,11 @@ async fn decide(app: AppHandle, id: String, accept: bool) -> Result<Value, Strin
 #[tauri::command]
 async fn cancel(app: AppHandle, id: String) -> Result<Value, String> {
     call(app, "cancel", json!({ "id": id })).await
+}
+
+#[tauri::command]
+async fn retry(app: AppHandle, id: String) -> Result<Value, String> {
+    call(app, "retry", json!({ "id": id })).await
 }
 
 fn remember_paths(app: &AppHandle, paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
@@ -125,7 +130,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel
+            snapshot, rediscover, discover, pick_files, pick_folder, send_files, decide, cancel, retry
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

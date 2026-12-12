@@ -34,6 +34,8 @@ jobs:
           $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static'
           npm run tauri -- build --target x86_64-pc-windows-msvc --no-bundle -- --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc --release --features tauri/custom-protocol --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/package-portable.ps1
       - name: Exercise packaged WebView and transfer service
         run: node scripts/smoke.mjs .build/LocalLink-1.2.4-Tauri-Preview-Portable.exe

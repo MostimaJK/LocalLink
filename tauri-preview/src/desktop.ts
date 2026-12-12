@@ -20,6 +20,7 @@ export interface PreviewDesktop {
   pickFiles(): Promise<string[]>
   sendFiles(peerId: string, paths: string[]): Promise<string>
   decide(id: string, accept: boolean): Promise<void>
+  retry(id: string): Promise<string>
   cancel(id: string): Promise<boolean>
   onFilesDropped(callback: (paths: string[]) => void): Promise<() => void>
 }
@@ -32,6 +33,7 @@ export const desktop: PreviewDesktop = {
   pickFiles: () => invoke('pick_files'),
   sendFiles: (peerId, paths) => invoke('send_files', { peerId, paths }),
   decide: (id, accept) => invoke('decide', { id, accept }),
+  retry: id => invoke('retry', { id }),
   cancel: id => invoke('cancel', { id }),
   onFilesDropped: callback => listen<string[]>('preview-files-dropped', event => callback(event.payload)),
 }

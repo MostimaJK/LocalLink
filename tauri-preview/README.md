@@ -18,7 +18,7 @@ npm run tauri -- build --target x86_64-pc-windows-msvc --no-bundle -- --locked
 node scripts/smoke.mjs .build/LocalLink-1.2.4-Tauri-Preview-Portable.exe
 ```
 
-Open the resulting EXE directly. The smoke script starts the packaged WebView and waits for the transfer service to become available. The worker test checks byte-for-byte sends to and from a second 1.2.3 LocalSend instance over loopback and verifies that an incoming transfer can be declined. For LAN validation, use independent profiles on two devices.
+Open the resulting EXE directly. The smoke script starts the packaged WebView and waits for the transfer service to become available. The worker test checks byte-for-byte sends to and from a second 1.2.3 LocalSend instance over loopback and verifies that an incoming transfer can be declined and that a failed send can be retried. For LAN validation, use independent profiles on two devices.
 
 The package script writes the EXE size, SHA-256 and estimated unpacked runtime size. Staged source files and dependency sizes are recorded in `.build/components.json`. Install WebView2 separately on Windows systems that do not already have the runtime.
 

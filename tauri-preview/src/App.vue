@@ -116,6 +116,7 @@ onUnmounted(() => {
           <div><strong>{{ transfer.name }}</strong><small>{{ transfer.direction }} · {{ transfer.status }}</small></div>
           <progress v-if="ongoing.has(transfer.status)" :value="percent(transfer.size, transfer.bytes)" max="100" :aria-label="transfer.name"></progress>
           <button v-if="transfer.direction === 'outgoing' && ongoing.has(transfer.status)" :disabled="busy" @click="act(() => desktop.cancel(transfer.id))">Cancel</button>
+          <button v-if="transfer.direction === 'outgoing' && ['failed', 'cancelled'].includes(transfer.status)" :disabled="busy" @click="act(() => desktop.retry(transfer.id))">Retry</button>
           <small v-if="transfer.error" class="warning">{{ transfer.error }}</small>
         </li>
       </ul>

@@ -27,10 +27,11 @@ test('preview worker transfers in both directions with the existing transport', 
   const pem = await require('../sidecar/node_modules/selfsigned').generate([{ name: 'commonName', value: 'LocalLink test' }], { keySize: 2048, algorithm: 'sha256' });
   await fs.writeFile(path.join(original, 'locallink-tls.json'), JSON.stringify({ private: pem.private, cert: pem.cert }));
   const received = [];
+  let allow = true;
   const transport = new LocalSend({
     dataDir: original, receiveDir: path.join(original, 'received'),
     port: 0, discovery: false, alias: () => 'Electron test peer',
-    accept: async () => true,
+    accept: async () => allow,
     result: row => { if (row.status === 'received') received.push(row); },
   });
   const child = spawn(process.execPath, [path.resolve(__dirname, '../sidecar/worker.cjs'), preview], {
@@ -84,6 +85,14 @@ test('preview worker transfers in both directions with the existing transport', 
     const secondOffer = await until(async () => (await request('snapshot')).offers[0]);
     await request('decide', { id: secondOffer.id, accept: false });
     await assert.rejects(declined, /403/);
+
+    allow = false;
+    await request('send', { peerId: existingPeerId, files: [{ path: source, name: 'retry.bin' }] });
+    const failed = await until(async () => (await request('snapshot')).transfers.find(row => row.name === 'retry.bin' && row.status === 'failed'));
+    allow = true;
+    await request('retry', { id: failed.id });
+    const retried = await until(() => received.find(row => row.name === 'retry.bin'));
+    assert.deepEqual(await fs.readFile(retried.path), sent);
   } finally {
     transport.stop();
     child.stdin.end();
