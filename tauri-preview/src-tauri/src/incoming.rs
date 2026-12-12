@@ -1,4 +1,5 @@
 mod store;
+pub use store::TransferFilters;
 
 use crate::{file_send, identity::Identity, incoming_disk::{self, Failure, Progress, Upload}};
 use bytes::Bytes;
@@ -237,6 +238,22 @@ impl Receiver {
 
     pub fn setting(&self, key: &str) -> Result<Option<Value>, String> {
         self.store.setting(key)
+    }
+
+    pub fn transfer_rows(&self, filters: TransferFilters, active: &[Value]) -> Result<Value, String> {
+        self.store.transfer_rows(filters, active)
+    }
+
+    pub fn remove_record(&self, id: &str) -> Result<(), String> {
+        self.store.remove_record(id)
+    }
+
+    pub fn received_record(&self, id: &str) -> Result<Value, String> {
+        self.store.received_record(id)
+    }
+
+    pub fn mark_received_removed(&self, id: &str, path: &std::path::Path) -> Result<(), String> {
+        self.store.mark_received_removed(id, path)
     }
 
     pub fn conversation(&self, peer_id: &str, query: &str, offset: u32) -> Result<Value, String> {

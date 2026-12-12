@@ -1,6 +1,8 @@
 mod devices;
 mod history;
 mod preferences;
+mod transfer_center;
+pub use transfer_center::TransferFilters;
 #[cfg(test)]
 mod history_tests;
 

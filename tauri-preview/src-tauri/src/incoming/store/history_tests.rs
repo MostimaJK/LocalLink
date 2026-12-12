@@ -116,6 +116,45 @@ fn imports_legacy_wal_settings_and_history_then_keeps_deleted_rows_deleted() {
 }
 
 #[test]
+fn transfer_center_filters_durable_and_active_records_without_touching_received_files() {
+    let fixture = Fixture::new();
+    let store = Store::open(&fixture.0.join("center.sqlite")).unwrap();
+    let photo = fixture.0.join("original.png");
+    fs::write(&photo, b"fixture record's original bytes").unwrap();
+    store.save_browser_record(&json!({
+        "id": "saved", "peerId": "web:browser", "direction": "incoming", "status": "received",
+        "startedAt": 10, "name": "100% photo.png", "path": photo,
+    })).unwrap();
+    store.save_browser_record(&json!({
+        "id": "text", "peerId": PEER, "direction": "incoming", "status": "received",
+        "startedAt": 20, "name": "Message", "kind": "text", "text": "message only",
+    })).unwrap();
+    let active = [
+        json!({ "id": "live", "peerId": PEER, "direction": "outgoing", "status": "transferring", "startedAt": 40, "name": "live.zip" }),
+        json!({ "id": "saved", "peerId": PEER, "direction": "incoming", "status": "receiving", "startedAt": 10, "name": "already committed" }),
+    ];
+    let list = |filter, live: &[serde_json::Value]| {
+        store.transfer_rows(serde_json::from_value(filter).unwrap(), live).unwrap()
+    };
+    let tasks = list(json!({ "statuses": ["transferring", "receiving"] }), &active);
+    assert_eq!(tasks["records"].as_array().unwrap().len(), 1);
+    assert_eq!(tasks["records"][0]["id"], "live");
+    let received = json!({ "statuses": ["received"], "direction": "incoming", "filesOnly": true, "kind": "image", "query": "%" });
+    assert_eq!(list(received.clone(), &[])["records"][0]["id"], "saved");
+    assert!(list(json!({ "peerId": "web:browser", "from": 11 }), &[])["records"].as_array().unwrap().is_empty());
+    assert!(store.remove_record("live").is_err());
+    assert!(store.received_record("text").is_err());
+
+    store.mark_received_removed("saved", &photo).unwrap();
+    let saved = list(received, &[]);
+    assert_eq!(saved["records"][0]["fileRemoved"], true);
+    assert!(store.transfer_path("saved").is_err());
+    store.remove_record("saved").unwrap();
+    assert_eq!(fs::read(&photo).unwrap(), b"fixture record's original bytes");
+    assert!(list(json!({ "peerId": "web:browser" }), &[])["records"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn can_retry_a_native_text_record_after_restarting() {
     let fixture = Fixture::new();
     let database = fixture.0.join("preview.sqlite");

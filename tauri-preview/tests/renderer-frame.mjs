@@ -41,6 +41,13 @@ try {
     const snapshot = { peers: [near], devices: [near, offline], port: 53317, shareAddresses: ['192.168.1.10'], share,
       offers, transfers: history.slice(0, 5) }
     window.transferCalls = []
+    const centerItems = [
+      { id: 'running', name: 'still-sending.zip', peerId: received, direction: 'outgoing', status: 'transferring', size: 9, bytes: 3 },
+      { id: 'failed', name: 'retry.zip', peerId: received, direction: 'outgoing', status: 'failed' },
+      { id: 'preview', name: 'photo.png', peerId: received, direction: 'incoming', status: 'received', path: 'C:/Received/photo.png' },
+      { id: 'browser', name: 'browser.txt', peerId: 'web:browser', direction: 'incoming', status: 'received', path: 'C:/Received/browser.txt' },
+    ]
+    window.centerCalls = []
     window.orbitAPI = {
       platform: 'win32',
       getAppVersion: () => '1.2.3',
@@ -55,6 +62,34 @@ try {
           case 'conversation_records': {
             const rows = args.peerId === received ? history.filter(entry => entry.name.toLowerCase().includes(args.query.toLowerCase())) : []
             return { records: rows.slice(args.offset, args.offset + 100), more: rows.length > args.offset + 100 }
+          }
+          case 'transfer_rows': {
+            const f = args.filters
+            window.centerCalls.push(['filter', f])
+            const rows = centerItems.filter(row => (!f.statuses || f.statuses.includes(row.status))
+              && (!f.peerId || row.peerId === f.peerId) && (!f.direction || row.direction === f.direction)
+              && (!f.kind || (f.kind === 'image' && row.name.endsWith('.png')))
+              && (!f.filesOnly || row.path || row.fileRemoved))
+            return { records: rows, more: false }
+          }
+          case 'retry':
+          case 'cancel':
+            window.centerCalls.push([command, args])
+            return true
+          case 'preview_transfer_file':
+            return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jfukAAAAASUVORK5CYII='
+          case 'recycle_received_files':
+            window.centerCalls.push([command, args])
+            for (const row of centerItems.filter(row => args.ids.includes(row.id))) {
+              row.path = null
+              row.fileRemoved = true
+            }
+            return { count: args.ids.length, errors: [] }
+          case 'remove_transfer_record': {
+            window.centerCalls.push([command, args])
+            const index = centerItems.findIndex(row => row.id === args.id)
+            if (index >= 0) centerItems.splice(index, 1)
+            return
           }
           case 'decide':
             snapshot.offers = offers.filter(offer => offer.id !== args.id)
@@ -159,6 +194,34 @@ try {
     ['send_files', { peerId: 'localsend:desktop', paths: ['C:/fixture/dropped.txt'] }],
     ['open_transfer_file', { id: 'file-0', reveal: true }],
   ])
+  await page.locator('#test-tasks').click()
+  const running = page.locator('[data-record-id=running]')
+  await running.locator('progress').waitFor()
+  assert.equal(await running.locator('progress').getAttribute('value'), '3')
+  await running.getByRole('button', { name: '取消' }).click()
+  await page.locator('#ll-center-filter').selectOption('failed')
+  await page.locator('[data-record-id=failed]').getByRole('button', { name: '重试' }).click()
+  await page.locator('#test-received').click()
+  const photo = page.locator('[data-record-id=preview]')
+  await photo.waitFor()
+  await page.locator('#ll-center-filter').selectOption('image')
+  await page.locator('[data-record-id=browser]').waitFor({ state: 'detached' })
+  await photo.getByRole('button', { name: '预览' }).click()
+  await photo.locator('img').waitFor()
+  await page.locator('#ll-multi').click()
+  await photo.getByRole('checkbox').check()
+  await page.locator('#ll-center-clean').click()
+  await photo.getByText('文件已清理').waitFor()
+  assert.equal(await photo.getByRole('button', { name: '打开', exact: true }).count(), 0)
+  await page.locator('#ll-center-filter').selectOption('')
+  await page.locator('[data-record-id=browser]').getByRole('button', { name: '查看记录' }).click()
+  await page.locator('.ll-center[data-mode=history]').waitFor()
+  await page.locator('[data-record-id=browser]').getByRole('button', { name: '移除记录' }).click()
+  await page.locator('[data-record-id=browser]').waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => window.centerCalls.filter(([command]) => command !== 'filter')), [
+    ['cancel', { id: 'running' }], ['retry', { id: 'failed' }],
+    ['recycle_received_files', { ids: ['preview'] }], ['remove_transfer_record', { id: 'browser' }],
+  ])
   await page.locator('[data-device-refresh]').click()
   await page.getByText(/持续更新/).waitFor()
   await page.locator('#btn-toggle-sidebar').click()
@@ -176,7 +239,7 @@ try {
     ['window-controls', 'minimize'], ['window-controls', 'maximize'], ['window-controls', 'close'],
   ])
   assert.deepEqual(errors, [])
-  console.log('Original frame, device list, draft/scroll restoration, history paging, approval, and send controls passed')
+  console.log('Original frame, device workflow, transfer-center filters, preview, selected cleanup and record removal passed')
 } finally {
   await browser?.close()
   await server?.close()

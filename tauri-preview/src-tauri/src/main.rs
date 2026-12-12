@@ -16,6 +16,7 @@ mod registration;
 mod search;
 mod search_state;
 mod shell_files;
+mod transfer_files;
 mod selection;
 mod update;
 
@@ -33,6 +34,9 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[derive(Default)]
 struct SelectedFiles(Mutex<HashSet<PathBuf>>);
+
+#[derive(Default)]
+struct ReceivedCleanup(Mutex<()>);
 
 struct NativeSearch(Mutex<Result<search_state::LocalSearch, String>>);
 
@@ -328,6 +332,75 @@ async fn conversation_records(app: AppHandle, peer_id: String, query: String, of
     let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || receiver.conversation(&peer_id, &query, offset))
         .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn transfer_rows(app: AppHandle, filters: incoming::TransferFilters) -> Result<Value, String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    let active = if filters.needs_active() {
+        let (_, sends) = app.state::<jobs::Jobs>().snapshot();
+        sends.into_iter().map(serde_json::to_value)
+            .chain(receiver.active_records().into_iter().map(serde_json::to_value))
+            .collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())?
+    } else {
+        Vec::new()
+    };
+    tauri::async_runtime::spawn_blocking(move || receiver.transfer_rows(filters, &active))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn remove_transfer_record(app: AppHandle, id: String) -> Result<(), String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || receiver.remove_record(&id))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn preview_transfer_file(app: AppHandle, id: String) -> Result<String, String> {
+    let receiver = app.state::<Arc<incoming::Receiver>>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || transfer_files::preview(&receiver.transfer_path(&id)?))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn recycle_received_files(app: AppHandle, ids: Vec<String>) -> Result<Value, String> {
+    if ids.is_empty() || ids.len() > 1000 {
+        return Err("Invalid file selection".to_owned());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let gate = app.state::<ReceivedCleanup>();
+        let _guard = gate.0.try_lock().map_err(|_| "Wait for the current cleanup to finish")?;
+        let receiver = app.state::<Arc<incoming::Receiver>>();
+        let mut unique = HashSet::new();
+        let mut rows = Vec::new();
+        for id in ids {
+            if unique.insert(id.clone()) {
+                let record = receiver.received_record(&id)?;
+                let path = record["path"].as_str().map(PathBuf::from).ok_or("Invalid received file path")?;
+                let name = record["name"].as_str().unwrap_or(&id).to_owned();
+                rows.push((id, name, path, record));
+            }
+        }
+        let detail = rows.iter().map(|(_, name, path, _)| format!("{name}\n{}", path.display()))
+            .collect::<Vec<_>>().join("\n\n");
+        if !app.dialog().message(format!("Move selected files to the Recycle Bin?\n\n{detail}"))
+            .title("LocalLink").buttons(MessageDialogButtons::OkCancel).blocking_show()
+        {
+            return Ok(json!({ "cancelled": true, "count": 0, "errors": [] }));
+        }
+        let mut errors = Vec::new();
+        let mut count = 0;
+        for (id, name, path, record) in rows {
+            let removed = transfer_files::recycle_received(&path, record["diskIdentity"].as_str())
+                .and_then(|()| receiver.mark_received_removed(&id, &path));
+            match removed {
+                Ok(()) => count += 1,
+                Err(error) => errors.push(format!("{name}: {error}")),
+            }
+        }
+        Ok(json!({ "count": count, "errors": errors }))
+    }).await.map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -661,6 +734,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(SelectedFiles::default())
+        .manage(ReceivedCleanup::default())
         .manage(NativeUpdate::default())
         .manage(jobs::Jobs::default())
         .manage(browser_share::Shares::default())
@@ -688,7 +762,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, open_transfer_file, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
+            snapshot, shell_window_control, shell_bootstrap, save_shell_preference, rediscover, discover, edit_device, search_device_files, pick_files, pick_folder, send_files, decide, cancel, retry, import_profile, send_text, pair, set_trust, start_share, stop_share, share_add, share_retry_save, share_message, conversation_records, transfer_rows, remove_transfer_record, preview_transfer_file, recycle_received_files, open_transfer_file, device_history, open_received_folder, choose_search_folder, set_search_index, search_local, select_search_result, check_update, download_update, apply_update
         ])
         .build(tauri::generate_context!())
         .expect("cannot initialize LocalLink")

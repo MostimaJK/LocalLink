@@ -47,7 +47,22 @@ export interface TransferRecord {
   error?: string | null
   batchId?: string
   batchCount?: number
+  fileRemoved?: boolean
 }
+
+export interface TransferFilters {
+  query?: string
+  peerId?: string
+  direction?: 'incoming' | 'outgoing'
+  statuses?: string[]
+  from?: number
+  to?: number
+  filesOnly?: boolean
+  kind?: 'image' | 'text' | 'archive'
+  offset?: number
+}
+
+export interface TransferPage { records: TransferRecord[]; more: boolean }
 
 export interface TransferOffer {
   id: string
@@ -114,6 +129,10 @@ export interface PreviewDesktop {
   decide(id: string, accept: boolean, remember?: boolean): Promise<void>
   conversationRecords(peerId: string, query: string, offset: number): Promise<{ records: TransferRecord[]; more: boolean }>
   openTransferFile(id: string, reveal: boolean): Promise<void>
+  transferRows(filters: TransferFilters): Promise<TransferPage>
+  removeTransferRecord(id: string): Promise<void>
+  previewTransferFile(id: string): Promise<string>
+  recycleReceivedFiles(ids: string[]): Promise<{ cancelled?: boolean; count: number; errors: string[] }>
   retry(id: string): Promise<string>
   cancel(id: string): Promise<boolean>
   onFilesDropped(callback: (paths: string[]) => void): Promise<() => void>
@@ -157,6 +176,10 @@ export const desktop: PreviewDesktop = {
   decide: (id, accept, remember) => invoke('decide', { id, accept, remember }),
   conversationRecords: (peerId, query, offset) => invoke('conversation_records', { peerId, query, offset }),
   openTransferFile: (id, reveal) => invoke('open_transfer_file', { id, reveal }),
+  transferRows: filters => invoke('transfer_rows', { filters }),
+  removeTransferRecord: id => invoke('remove_transfer_record', { id }),
+  previewTransferFile: id => invoke('preview_transfer_file', { id }),
+  recycleReceivedFiles: ids => invoke('recycle_received_files', { ids }),
   retry: id => invoke('retry', { id }),
   cancel: id => invoke('cancel', { id }),
   onFilesDropped: async callback => electron?.previewCall

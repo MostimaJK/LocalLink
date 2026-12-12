@@ -60,7 +60,7 @@ pub struct Relay {
     pub saving: bool,
     pub saved: bool,
     pub save_failed: bool,
-    pub published_path: Option<PathBuf>,
+    pub published_file: Option<(PathBuf, Option<String>)>,
 }
 
 impl Relay {

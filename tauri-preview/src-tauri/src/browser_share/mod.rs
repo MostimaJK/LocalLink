@@ -404,7 +404,7 @@ impl Room {
                     state.relays.insert(file, Relay {
                         id: file, name: name.clone(), size: *size, time: room::millis(), sender: member, recipients: others.clone(),
                         host: Choice::Pending, preview: preview.clone(), file: None, saving: false, saved: false, save_failed: false,
-                        published_path: None,
+                        published_file: None,
                     });
                 }
             }
@@ -475,7 +475,7 @@ impl Room {
             self.save_relay(id).await;
         } else {
             let id = Uuid::new_v4();
-            self.persist(id, Some(result.path), name.clone(), size, member, false).await?;
+            self.persist(id, Some(result.path), result.disk_identity, name.clone(), size, member, false).await?;
             self.state().local_files.push(json!({
                 "id": id, "name": name, "size": size, "sender": member, "time": room::millis(),
                 "host": true, "saved": true, "ready": true,
@@ -493,18 +493,18 @@ impl Room {
     }
 
     async fn save_relay(&self, id: Uuid) -> bool {
-        let (file, sender, published_path) = {
+        let (file, sender, published_file) = {
             let mut state = self.state();
             let Some(relay) = state.relays.get_mut(&id) else { return false };
             if relay.host != Choice::Accept || relay.saving || relay.saved { return false; }
             let Some(file) = relay.file.clone() else { return false };
             relay.saving = true;
-            (file, relay.sender, relay.published_path.clone())
+            (file, relay.sender, relay.published_file.clone())
         };
         let record = async {
             let size = file.size;
-            let path = match published_path {
-                Some(path) => path,
+            let (path, identity) = match published_file {
+                Some(published) => published,
                 None => {
                     let source = tokio::task::spawn_blocking(move || {
                         room::inspect(&file.path).filter(|(_, disk_size, identity)| *disk_size == size && *identity == file.identity)
@@ -515,13 +515,14 @@ impl Room {
                     let inbox = self.receiver.directory();
                     let result = incoming_disk::receive(&inbox, Upload { name: &file.name, size, sha256: None, stream_digest: false },
                         std::pin::pin!(body), &self.stop, |_| {}).await.map_err(display)?;
+                    let published = (result.path, result.disk_identity);
                     if let Some(relay) = self.state().relays.get_mut(&id) {
-                        relay.published_path = Some(result.path.clone());
+                        relay.published_file = Some(published.clone());
                     }
-                    result.path
+                    published
                 }
             };
-            self.persist(id, Some(path), file.name, size, sender, false).await.map_err(display)
+            self.persist(id, Some(path), identity, file.name, size, sender, false).await.map_err(display)
         }.await;
         if let Some(relay) = self.state().relays.get_mut(&id) {
             relay.saving = false;
@@ -557,7 +558,7 @@ impl Room {
         let path = (!relay).then_some(file.path);
         let id = Uuid::new_v4();
         let content = if size == 0 {
-            self.persist(id, path, name, size, member, true).await?;
+            self.persist(id, path, None, name, size, member, true).await?;
             drop(guard);
             full(Bytes::new())
         } else {
@@ -571,7 +572,7 @@ impl Room {
                 }
                 let remaining = remaining - length as u64;
                 let context = if remaining == 0 {
-                    let _ = guard.0.persist(id, path, name, size, member, true).await;
+                    let _ = guard.0.persist(id, path, None, name, size, member, true).await;
                     None
                 } else { Some((guard, path, name)) };
                 Some((Ok(Frame::data(Bytes::from(buffer))), (input, remaining, context)))
@@ -586,9 +587,9 @@ impl Room {
         Ok(response)
     }
 
-    async fn persist(&self, id: Uuid, path: Option<PathBuf>, name: String, size: u64, member: u32, outgoing: bool) -> Result<(), Status> {
+    async fn persist(&self, id: Uuid, path: Option<PathBuf>, identity: Option<String>, name: String, size: u64, member: u32, outgoing: bool) -> Result<(), Status> {
         self.receiver.save_browser_record(json!({
-            "id": id, "roomId": self.id, "peerId": "web:browser", "name": name, "path": path, "size": size,
+            "id": id, "roomId": self.id, "peerId": "web:browser", "name": name, "path": path, "size": size, "diskIdentity": identity,
             "sender": if outgoing { None } else { Some(member) }, "recipient": if outgoing { Some(member) } else { None },
             "bytes": size, "direction": if outgoing { "outgoing" } else { "incoming" },
             "status": if outgoing { "delivered" } else { "received" }, "startedAt": room::millis(),
