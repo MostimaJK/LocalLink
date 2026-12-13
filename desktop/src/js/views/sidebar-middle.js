@@ -779,9 +779,15 @@ window.SidebarMiddle = {
     // Reuse history objects, but never infer discovery or favorites from them.
     const known = state.friends.filter(f => f.userId !== 'local-echo' &&
       (!userChatIds || userChatIds.includes(f.userId)));
+    const orderKey=devices.key('favorite-order');
+    const saved=window.orbitAPI.dbGetSetting(orderKey,[]);
+    const rank=new Map((Array.isArray(saved)?saved:[]).map((id,i)=>[id,i]));
+    const favorites=new Set(known.filter(f=>devices.isFavorite(f)).map(f=>f.userId));
+    const score=f=>favorites.has(f.userId)?(rank.get(f.userId)??rank.size):Infinity;
+    known.sort((a,b)=>score(a)-score(b));
     const sets = {
       nearby: known.filter(f => devices.isNearby(f)),
-      favorites: known.filter(f => devices.isFavorite(f)),
+      favorites: known.filter(f => favorites.has(f.userId)),
       history: known
     };
     let html = '<div class="ll-scopes">';
@@ -805,10 +811,30 @@ window.SidebarMiddle = {
     lucide.createIcons({root:listContainer});
     listContainer.querySelectorAll('.ll-device-row').forEach((row,index)=>{
       const peer=rows[index],panel=window.LocalSendPanel;
-      if(!peer.userId.startsWith('localsend:'))return;
       const fav=row.querySelector('[data-favorite-id]');
+      if(favorites.has(peer.userId)){
+        row.draggable=true;
+        const mime='application/x-locallink-favorite';
+        const move=from=>{
+          const ids=sets.favorites.map(f=>f.userId),a=ids.indexOf(from),b=ids.indexOf(peer.userId);
+          if(a<0||b<0||a===b)return;
+          ids.splice(b,0,ids.splice(a,1)[0]);
+          window.orbitAPI.dbSetSetting(orderKey,ids);
+          window.store.setState({friends:[...state.friends]});
+        };
+        row.ondragstart=e=>{e.dataTransfer.setData(mime,peer.userId);e.dataTransfer.effectAllowed='move';};
+        for(const type of ['dragover','drop'])row.addEventListener(type,e=>{
+          if(!e.dataTransfer.types.includes(mime))return;
+          e.preventDefault();e.stopImmediatePropagation();
+          if(type==='drop'){row.style.boxShadow='';move(e.dataTransfer.getData(mime));}
+          else row.style.boxShadow='inset 0 -2px var(--accent-primary)';
+        },true);
+        row.ondragleave=()=>{row.style.boxShadow='';};
+        fav.title=panel.text('拖曳排序','拖动排序','Drag to reorder');
+      }
       fav.setAttribute('aria-label',devices.isFavorite(peer)?panel.text('取消收藏','取消收藏','Remove favorite'):panel.text('收藏裝置','收藏设备','Add favorite'));
-      panel.bindFileDrop(row,()=>devices.isNearby(peer)||peer.manualEndpoint===true,paths=>{
+      if(!peer.userId.startsWith('localsend:'))return;
+      panel.bindFileDrop(row,()=>devices.isNearby(peer)||peer.manualEndpoint===true||/^localsend:[0-9a-f]{64}$/.test(peer.userId),paths=>{
         if(!paths.length)return;
         const previous=panel.droppedFiles.get(peer.userId)||[];
         const existing=new Set(previous.map(item=>typeof item==='string'?item:item.path));

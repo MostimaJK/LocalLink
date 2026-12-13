@@ -11,7 +11,14 @@ function normalizeLimits(value = {}) {
 class Budget {
  constructor(){this.rate=0;this.tokens=0;this.last=performance.now();}
  set(mbps){this.rate=mbps*1000000;this.tokens=0;this.last=performance.now();}
- async take(bytes, signal){
+ // One timer per direction. Each stream queues at most one 16 KiB slice.
+ take(bytes,signal){
+  const next=(this.tail||Promise.resolve()).then(()=>this.reserve(bytes,signal));
+  this.tail=next.catch(()=>{});
+  return next;
+ }
+ async reserve(bytes, signal){
+  signal.throwIfAborted();
   while(this.rate){
    signal.throwIfAborted();
    const now=performance.now();

@@ -43,11 +43,35 @@ window.TransferCenter={
   const rows=window.orbitAPI.sendSync('locallink-list-transfers',{query:o.query,offset:o.offset,limit:100,...(mode==='tasks'?{statuses}:{direction:'incoming',status:'received',filesOnly:true,kind:o.filter})});
   const selected=new Set([...host.querySelectorAll('[data-clean]:checked')].map(e=>e.dataset.clean));const list=host.querySelector('.ll-center-rows'),scroll=list.scrollTop;
   const peers=new Map(window.store.getState().friends.map(peer=>[peer.userId,peer]));
-  list.innerHTML=rows.map(r=>{
+  const queue=mode==='tasks'&&o.filter==='active'&&!o.offset?window.orbitAPI.sendSync('ll-queue-list'):null;
+  const jobs=queue?.jobs.filter(j=>j.state!=='sending'&&(j.name+' '+(peers.get(j.peerId)?.username||'')).toLowerCase().includes(o.query.toLowerCase()))||[];
+  const control=(action,label,id='all')=>'<button data-queue="'+action+'" data-job="'+esc(id)+'">'+label+'</button>';
+  let waiting='';
+  if(jobs.length){
+   waiting='<div class="ll-file-actions ll-queue-controls">'+t('離線佇列 · 並行裝置','离线队列 · 并发设备','Offline queue · concurrency')+
+    '<select id="ll-queue-limit">'+[1,2,3,4].map(n=>'<option '+(n===queue.limit?'selected':'')+'>'+n+'</option>').join('')+'</select>'+
+    control('pause',t('全部暫停','全部暂停','Pause all'))+control('resume',t('全部繼續','全部继续','Resume all'))+'</div>';
+   for(const j of jobs){
+    const peer=peers.get(j.peerId),paused=j.state==='paused';
+    waiting+='<article class="ll-center-card"><div class="ll-center-content"><div class="ll-center-description"><strong>'+esc(j.name)+(j.count>1?' +'+(j.count-1):'')+'</strong><p>'+esc(peer?window.LocalLinkDevices.name(peer):j.peerId)+' · '+panel.size(j.size)+' · '+(paused?t('已暫停','已暂停','Paused'):t('等待上線','等待上线','Waiting for device'))+'</p>'+(paused&&j.error?'<p>'+esc(j.error)+'</p>':'')+'</div><div class="ll-file-actions">'+
+     (paused?control('resume',t('繼續','继续','Resume'),j.id):control('pause',t('暫停','暂停','Pause'),j.id))+control('cancel',t('取消','取消','Cancel'),j.id)+'</div></div></article>';
+   }
+  }
+  if(mode==='tasks'&&o.filter==='active'&&rows.length>1)waiting+='<div class="ll-file-actions ll-queue-controls"><button data-stop-page>'+t('取消此頁傳輸','取消本页传输','Cancel transfers on page')+'</button></div>';
+  list.innerHTML=waiting+rows.map(r=>{
    const peer=peers.get(r.peerId),name=r.peerId==='web:browser'?panel.browserLabel():peer?window.LocalLinkDevices.name(peer):r.peerId;
    const running=this.active.includes(r.status),retry=r.direction==='outgoing'&&['failed','cancelled'].includes(r.status),available=!!r.path;
-   return `<article class="ll-center-card" data-record-id="${esc(r.id)}">${mode==='received'&&host.querySelector('#ll-multi')?.getAttribute('aria-pressed')==='true'&&available?'<input type="checkbox" data-clean="'+esc(r.id)+'" aria-label="'+esc(t('選取 ','选择 ','Select ')+r.name)+'" '+(selected.has(r.id)?'checked':'')+'>':''}<div class="ll-center-content"><div class="ll-center-description"><strong title="${esc(r.name)}">${esc(r.name)}</strong><p>${esc(name)} · ${esc(panel.statusLabel(r.status))} · ${new Date(r.startedAt||r.time).toLocaleString()}</p>${r.text?'<p class="selectable">'+esc(r.text)+'</p>':''}${running?'<progress max="'+Math.max(1,r.size||0)+'" value="'+Math.min(r.bytes||0,r.size||0)+'"></progress><p>'+panel.size(r.bytes||0)+' / '+panel.size(r.size)+'</p>':''}${r.error?'<p class="ll-center-error">'+esc(panel.errorLabel(r.error))+'</p>':''}${mode==='received'&&!available?'<p>'+t('檔案已清理','文件已清理','File cleaned up')+'</p>':''}</div><div class="ll-file-actions"><button data-device="${esc(r.peerId)}">${(r.peerId==='web:browser'?t('查看記錄','查看记录','View history'):t('查看裝置','查看设备','View device'))}</button>${running?'<button data-cancel="'+esc(r.id)+'">'+t('取消','取消','Cancel')+'</button>':''}${retry?'<button data-retry="'+esc(r.id)+'">'+t('重試','重试','Retry')+'</button>':''}${available&&!running?'<button data-open="'+esc(r.id)+'">'+t('開啟','打开','Open')+'</button><button data-folder="'+esc(r.id)+'">'+t('所在資料夾','所在文件夹','Show in folder')+'</button>':''}${mode==='received'&&available&&/\.(png|jpe?g|webp|gif)$/i.test(r.name)?'<button data-preview="'+esc(r.id)+'">'+t('預覽','预览','Preview')+'</button>':''}</div><img class="ll-center-preview" alt="${esc(r.name)}" hidden></div></article>`;
+   return `<article class="ll-center-card" data-record-id="${esc(r.id)}">${mode==='received'&&host.querySelector('#ll-multi')?.getAttribute('aria-pressed')==='true'&&available?'<input type="checkbox" data-clean="'+esc(r.id)+'" aria-label="'+esc(t('選取 ','选择 ','Select ')+r.name)+'" '+(selected.has(r.id)?'checked':'')+'>':''}<div class="ll-center-content"><div class="ll-center-description"><strong title="${esc(r.name)}">${esc(r.name)}</strong><p>${esc(name)} · ${esc(panel.statusLabel(r.status))} · ${new Date(r.startedAt||r.time).toLocaleString()}</p>${r.text?'<p class="selectable">'+esc(r.text)+'</p>':''}${running?'<progress max="'+Math.max(1,r.size||0)+'" value="'+Math.min(r.bytes||0,r.size||0)+'"></progress><p>'+panel.size(r.bytes||0)+' / '+panel.size(r.size)+(r.rate>0?' · '+panel.size(r.rate)+'/s · '+Math.ceil(Math.max(0,r.size-r.bytes)/r.rate)+' s':'')+'</p>':''}${r.error?'<p class="ll-center-error">'+esc(panel.errorLabel(r.error))+'</p>':''}${mode==='received'&&!available?'<p>'+t('檔案已清理','文件已清理','File cleaned up')+'</p>':''}</div><div class="ll-file-actions"><button data-device="${esc(r.peerId)}">${(r.peerId==='web:browser'?t('查看記錄','查看记录','View history'):t('查看裝置','查看设备','View device'))}</button>${r.status==='transferring'&&r.resumeId&&r.direction==='outgoing'?control('hold',t('暫停此批','暂停此批','Pause batch'),r.id):''}${running?'<button data-cancel="'+esc(r.id)+'">'+t('取消','取消','Cancel')+'</button>':''}${retry?'<button data-retry="'+esc(r.id)+'">'+t('重試','重试','Retry')+'</button>':''}${available&&!running?'<button data-open="'+esc(r.id)+'">'+t('開啟','打开','Open')+'</button><button data-folder="'+esc(r.id)+'">'+t('所在資料夾','所在文件夹','Show in folder')+'</button>':''}${mode==='received'&&available&&/\.(png|jpe?g|webp|gif)$/i.test(r.name)?'<button data-preview="'+esc(r.id)+'">'+t('預覽','预览','Preview')+'</button>':''}</div><img class="ll-center-preview" alt="${esc(r.name)}" hidden></div></article>`;
   }).join('')||'<div class="ll-center-empty">'+t('沒有符合的項目','没有匹配的项目','No matching items')+'</div>';list.scrollTop=scroll;
+  const cancelPage=list.querySelector('[data-stop-page]');
+  if(cancelPage)cancelPage.onclick=async()=>{
+   if(!confirm(t('確定取消此頁的傳輸批次？','确定取消本页的传输批次？','Cancel transfer batches shown here?')))return;
+   for(const r of rows)await window.orbitAPI.invoke('locallink-cancel-transfer',r.id);
+   this.rows();
+  };
+  list.querySelectorAll('[data-queue]').forEach(b=>b.onclick=()=>this.action('ll-queue',{action:b.dataset.queue,id:b.dataset.job}));
+  const limit=list.querySelector('#ll-queue-limit');
+  if(limit)limit.onchange=()=>this.action('ll-queue',{action:'limit',id:Number(limit.value)});
   host.querySelector('#ll-center-prev').disabled=o.offset===0;host.querySelector('#ll-center-next').disabled=rows.length<100;
   const clean=host.querySelector('#ll-center-clean'),sync=()=>{if(clean)clean.disabled=!host.querySelector('[data-clean]:checked');};sync();host.querySelectorAll('[data-clean]').forEach(e=>e.onchange=sync);
   host.querySelectorAll('[data-device]').forEach(e=>e.onclick=()=>{const id=e.dataset.device;if(id==='web:browser'){panel.history(id);return;}if(!window.store.getState().friends.some(p=>p.userId===id))window.store.addOrUpdatePeer({userId:id,username:id,status:'offline',usertag:'LocalSend'});window.store.setState({activeChatId:id});});
@@ -58,6 +82,7 @@ window.TransferCenter={
  }
 };
 const refreshTransferCenter=()=>{if(window.TransferCenter.timer)return;window.TransferCenter.timer=setTimeout(()=>{window.TransferCenter.timer=null;window.TransferCenter.badge();window.TransferCenter.rows();},200);};
+window.orbitAPI.on('ll-queue-change',refreshTransferCenter);
 window.orbitAPI.on('locallink-batch-progress',refreshTransferCenter);
 window.orbitAPI.on('locallink-transfer-result',refreshTransferCenter);
 window.orbitAPI.on('locallink-history-changed',change=>{

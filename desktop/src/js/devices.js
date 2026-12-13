@@ -357,7 +357,9 @@ document.addEventListener('click', function(event) {
 // LAN sightings are session-only, distinct from persisted history and favorites.
 if (window.orbitAPI) window.orbitAPI.on('locallink-lan-seen', peer => window.LocalLinkDevices.observe(peer));
 if (window.orbitAPI) window.orbitAPI.on('locallink-trust-changed',()=>window.LocalLinkDevices.refreshTrust());
-setInterval(() => {
-  if (!window.store || !window.store.getState().currentUser) return;
+function refreshVisibleDevices(){
+  if(document.hidden||!window.LocalLinkDevices.nearby.size||!window.store?.getState().currentUser)return;
   window.LocalLinkDevices.expireNearby();
-}, 5000);
+}
+document.addEventListener('visibilitychange',refreshVisibleDevices);
+setInterval(refreshVisibleDevices,5000);

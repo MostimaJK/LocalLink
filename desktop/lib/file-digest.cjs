@@ -2,13 +2,13 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 
 // Set LOCALLINK_NATIVE_TRANSFER=0 to force the portable implementation.
-let DigestJob, StreamDigest, UploadReader;
+let BlakeDigest, DigestJob, StreamDigest, UploadReader;
 if (process.env.LOCALLINK_NATIVE_TRANSFER !== '0' && (process.platform === 'win32' || process.env.LOCALLINK_NATIVE_TRANSFER === '1')) {
   try {
     const binding = require(`./transfer-${process.platform}-${process.arch}.node`);
     if (typeof binding.DigestJob?.create === 'function' &&
         typeof binding.StreamDigest?.create === 'function') {
-      ({DigestJob, StreamDigest, UploadReader} = binding);
+      ({BlakeDigest, DigestJob, StreamDigest, UploadReader} = binding);
     }
   } catch (error) {
     console.warn('[transfer] Native digest unavailable, using Node:', error.code);
@@ -40,7 +40,11 @@ async function fileDigest(file, signal) {
 // Per-chunk native calls have not yet shown a consistent throughput gain.
 const streamEngine = StreamDigest && process.env.LOCALLINK_NATIVE_STREAM === '1' ? 'rust' : 'node';
 
-function createBodyDigest() {
+function createBodyDigest(blake=false) {
+  if(blake) {
+    if(!BlakeDigest)throw Error('BLAKE3 unavailable');
+    return BlakeDigest.create();
+  }
   if (streamEngine === 'rust') return StreamDigest.create();
   const sha = crypto.createHash('sha256');
   return {update: bytes => sha.update(bytes), finish: () => sha.digest('hex')};
@@ -65,4 +69,4 @@ async function* uploadChunks(file, request) {
   }
 }
 
-module.exports = { nativeUpload, uploadChunks, streamEngine, createBodyDigest, fileDigest, engine: DigestJob ? 'rust' : 'node' };
+module.exports = { hasBlake:!!BlakeDigest, nativeUpload, uploadChunks, streamEngine, createBodyDigest, fileDigest, engine: DigestJob ? 'rust' : 'node' };

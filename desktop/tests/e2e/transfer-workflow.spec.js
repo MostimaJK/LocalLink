@@ -66,12 +66,16 @@ test('home QR opens a temporary browser session for sending and receiving',async
   await expect(page.locator('.ll-group-feed')).toContainText('From phone to group');
   await page.locator('.ll-group-chat textarea').fill('Desk reply');
   const input=page.locator('.ll-group-input');
+  await expect(input).toHaveCSS('box-shadow','none');
+  await expect(input).toHaveCSS('outline-style','none');
+  await expect(page.locator('.ll-group-chat .ll-compose-wrapper')).toHaveCSS('box-shadow','none');
+  await page.locator('.ll-group-chat .ll-composer').screenshot({path:path.resolve('../artifacts/ui-preview/group-focus.png')});
   await input.press('Shift+Enter');
   await expect(input).toHaveValue('Desk reply\n');
   await input.press('Enter');
   await expect(input).toHaveValue('');
   const attachBox=await guest.locator('#attach').boundingBox(),draftBox=await guest.locator('#draft').boundingBox();
-  expect(attachBox.y+attachBox.height).toBeLessThanOrEqual(draftBox.y);
+  expect(attachBox.x+attachBox.width).toBeLessThanOrEqual(draftBox.x);
   await expect(guest.locator('#messages')).toContainText('Desk reply');
   const png=Buffer.from(await guest.evaluate(()=>{
     const c=document.createElement('canvas');c.width=400;c.height=300;
@@ -82,15 +86,20 @@ test('home QR opens a temporary browser session for sending and receiving',async
   expect((await fetch(new URL(link,url))).status).toBe(401);
   expect(await guest.evaluate(async link=>(await fetch(link)).text(),link)).toBe('from desktop');
   await guest.locator('#pick').setInputFiles({name:'photo.png',mimeType:'image/png',buffer:png});
+  await expect(guest.locator('#chips .chip')).toHaveCount(1);
+  await guest.locator('#send-files').click();
   const card=page.locator('.ll-receipt-card');
   await expect.poll(()=>card.locator('img').evaluate(img=>img.naturalWidth)).toBe(192);
   await expect(card).toContainText('photo.png');
   expect(fs.existsSync(path.join(received,'photo.png'))).toBe(false);
   await card.locator('.ll-receipt-reject').click();
   await expect(guest.locator('#pick')).toBeEnabled();
+  await guest.locator('#chips button').click();
   expect(fs.existsSync(path.join(received,'photo.png'))).toBe(false);
   await guest.locator('#pick').setInputFiles({name:'photo.png',mimeType:'image/png',buffer:png});
+  await guest.locator('#send-files').click();
   await card.locator('.ll-receipt-accept').click();
+  await expect(guest.locator('#cancel-send')).toBeHidden();
   await expect(guest.locator('#status')).toContainText('1/1');
   await expect.poll(()=>fs.existsSync(path.join(received,'photo.png'))).toBe(true);
   expect(fs.readFileSync(path.join(received,'photo.png'))).toEqual(png);
@@ -179,10 +188,10 @@ test('packaged resources retain the icon library and a working native database',
       const prebuilds = path.join(sqlite, 'prebuilds');
       const allowed = [process.platform + '-' + process.arch + '.node'];
       if (process.platform === 'linux') allowed.push('linuxmusl-' + process.arch + '.node');
-      if (process.platform === 'win32' && process.arch === 'x64' && app.getVersion() === '1.2.5') {
+      if (process.platform === 'win32' && process.arch === 'x64' && app.getVersion() === '1.3.0') {
         fs.accessSync(path.join(process.resourcesPath, 'licenses', 'RUST-NOTICES.txt'));
         const digest = load('./lib/file-digest.cjs');
-        if (digest.engine !== 'rust') throw Error('Missing Rust binding');
+        if (!digest.hasBlake || digest.engine !== 'rust') throw Error('Missing Rust binding');
         const probe = path.join(app.getPath('userData'),'checksum.txt');
         fs.writeFileSync(probe,'abc');
         if (await digest.fileDigest(probe) !== load('node:crypto').createHash('sha256').update('abc').digest('hex')) throw Error('Invalid native digest');
@@ -308,6 +317,7 @@ test('real file conversation: manual discovery, text, batch, paste, folder and h
    const clipboardData=new DataTransfer();clipboardData.items.add(new File([new Uint8Array(bytes)],'pasted.png',{type:'image/png'}));
    document.getElementById('ll-message-input').dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
   },[...png]);
+  await page.locator('.ll-draft-confirm').click();
   await expect(page.locator('[data-status="delivered"]')).toHaveCount(4);
   await expect(page.locator('.ll-image-preview')).toBeVisible();
   // Capture the native clipboard payload without touching the user's clipboard.
@@ -351,7 +361,18 @@ test('real file conversation: manual discovery, text, batch, paste, folder and h
   await page.locator('#ll-history-dialog .ll-dialog-close').click();
   const folder=path.join(dir,'Documents');fs.mkdirSync(folder);fs.mkdirSync(path.join(folder,'Empty'));fs.writeFileSync(path.join(folder,'nested.txt'),'folder bytes');
   await app.evaluate(({dialog},folder)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});},folder);
-  await page.locator('#ll-send-folder').click();await expect(page.locator('[data-status="delivered"]')).toHaveCount(5);
+  await page.locator('#ll-send-folder').click();
+  await expect(page.locator('.ll-draft-details strong')).toContainText('12 B');
+  await page.locator('.ll-draft-confirm').click();
+  await expect(page.locator('[data-root]')).toBeVisible();
+  const expand=page.locator('[data-show-batch]').first();
+  await expect(expand).toHaveAttribute('aria-expanded','false');
+  await expand.click();await expect(page.locator('[data-status="delivered"]')).toHaveCount(5);
+  await expect(page.locator('.ll-file-main[draggable=true]').last()).toBeVisible();
+  await page.locator('.ll-file-main[draggable=true]').last().click({button:'right'});
+  await expect(page.locator('[data-copy-path]')).toBeVisible();
+  await expect(page.locator('[data-forward-menu]')).toBeEnabled();
+  await page.keyboard.press('Escape');
   await page.locator('.ll-skipped-folders summary').click();
   await expect(page.locator('.ll-skipped-folders')).toContainText('Empty');
   const nested=incoming.find(r=>r.status==='received'&&r.name==='Documents/nested.txt');expect(nested.path.endsWith(path.join('Documents','nested.txt'))).toBe(true);expect(fs.readFileSync(nested.path,'utf8')).toBe('folder bytes');

@@ -1,0 +1,61 @@
+/* Shared phone surfaces and controls */
+:root{color-scheme:light;--bg:#f5f5f7;--card:#fff;--ink:#1d1d1f;--muted:#636368;--blue:#0069dc;--line:#00000019;--mine:#e8e8ed;--ok:#248a3d;--danger:#be3030;font:16px/1.45 system-ui,-apple-system,"PingFang SC",sans-serif;color:var(--ink);background:var(--bg)}
+:lang(zh-Hant){font-family:system-ui,-apple-system,"PingFang TC",sans-serif}
+@media(prefers-color-scheme:dark){:root:not([data-mode=light]){color-scheme:dark;--bg:#0c0c0e;--card:#1c1c1e;--ink:#f2f2f7;--muted:#aeaeb6;--blue:#0a84ff;--line:#ffffff1b;--mine:#28282b;--ok:#30d158;--danger:#ff6961}}
+:root[data-mode=dark]{color-scheme:dark;--bg:#0c0c0e;--card:#1c1c1e;--ink:#f2f2f7;--muted:#aeaeb6;--blue:#0a84ff;--line:#ffffff1b;--mine:#28282b;--ok:#30d158;--danger:#ff6961}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body,h1,h2,p,ul{padding:0;margin:0}
+body{overflow:hidden}
+main{position:relative;margin:auto;max-width:680px;height:100vh;height:var(--vh,100dvh);display:flex;flex-direction:column;padding:0 max(14px,env(safe-area-inset-right)) 0 max(14px,env(safe-area-inset-left))}
+header,footer,.row,.compose,.pin-row,.decision-actions{display:flex;align-items:center;gap:10px}
+header{padding:max(12px,env(safe-area-inset-top)) 0 12px;border-bottom:1px solid var(--line);flex:none}
+h1{font-size:18px;letter-spacing:-.4px}
+h2{font-size:21px;letter-spacing:-.4px}
+small,#members,#hint,#status,.muted{color:var(--muted);font-size:13px}
+button,input,textarea,select{font:inherit;color:inherit;min-width:0}
+button,.action,a{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:8px 16px;border-radius:15px;border:0;background:var(--blue);color:white;font-weight:600;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.48;cursor:default}
+button:active:not(:disabled){transform:scale(.97)}
+.secondary,a{background:var(--mine);color:var(--ink)}
+.icon{width:46px;height:46px;padding:0;border-radius:50%;background:transparent;color:var(--ink);flex:none}
+svg{height:22px;width:22px;flex:none;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+input,textarea,select{background:var(--card);border-radius:18px;border:1px solid transparent;padding:11px 14px;outline:none}
+input:focus,select:focus,.compose:focus-within{border-color:var(--muted)}
+ul{list-style:none}
+#downloads,.scroll{overflow:auto;min-height:0;flex:1;overscroll-behavior:contain;padding:16px 0}
+#messages{display:flex;flex-direction:column;gap:8px;align-items:start}
+#messages>li,.bubble{max-width:90%;min-width:0;overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);border-radius:20px 20px 20px 6px;padding:11px 14px}
+#messages>li.mine,.bubble.mine{align-self:end;background:var(--mine);border-radius:20px 20px 6px 20px}
+#messages>li.joined{margin-top:-5px}
+#messages p{white-space:pre-wrap;margin:4px 0}
+#messages small{display:block;font-size:12px}
+#messages a,#messages button{font-size:14px;margin-top:6px}
+#messages .mine a{background:var(--card)}
+.decision-actions{flex-wrap:wrap;justify-content:end}
+footer,#uploads{flex:none;padding:8px 0 max(12px,env(safe-area-inset-bottom))}
+.compose{background:var(--card);border:1px solid var(--line);border-radius:28px;padding:4px;gap:2px;flex-wrap:wrap;align-items:end;width:100%}
+.compose textarea{background:transparent;border:0;flex:1;resize:none;min-height:46px;max-height:9em;padding:11px 4px;line-height:24px}
+.compose .send{border-radius:50%;padding:0;width:44px;min-height:44px;margin:1px;flex:none}
+.compose .send:disabled{background:var(--mine);color:var(--muted);opacity:1}
+.compose:has(textarea.tall){border-radius:23px}
+#chips,.chips{display:flex;gap:7px;overflow:auto;width:100%;padding:6px}
+#chips:empty,.chips:empty,#status:empty,#pair-status:empty{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;background:var(--mine);border-radius:17px;padding-left:12px;font-size:14px;max-width:94%}
+.chip span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.chip svg,.file-icon{color:var(--blue)}
+#status{overflow-wrap:anywhere;max-height:14vh;overflow:auto;padding:4px}
+progress{width:100%;height:6px;accent-color:var(--blue)}
+dialog{border:none;color:var(--ink);background:var(--card);margin:auto auto 0;width:min(100%,580px);max-width:100%;padding:18px 18px max(18px,env(safe-area-inset-bottom));border-radius:28px 28px 0 0;max-height:85dvh}
+dialog::backdrop{background:#0008}
+dialog button,dialog a{width:100%;margin-top:6px}
+dialog h2{margin:6px 0 14px;overflow-wrap:anywhere}
+dialog::before{content:'';display:block;margin:0 auto 14px;background:var(--muted);opacity:.5;width:36px;height:4px;border-radius:4px}
+.preview{display:block;width:min(190px,100%);height:125px;object-fit:contain;border-radius:12px;margin:6px 0;cursor:zoom-in}
+#viewer{inset:0;width:100%;height:100%;max-height:none;margin:0;padding:0;background:#080808;color:white;border-radius:0}
+#viewer::before{display:none}
+#viewer img{width:100%;height:100%;object-fit:contain}
+#viewer button{position:absolute;right:14px;top:max(14px,env(safe-area-inset-top));width:46px;background:#222b;color:white}
+@media(prefers-reduced-motion:no-preference){dialog[open]{animation:slide .16s ease-out}button{transition:transform .12s,background-color .14s}@keyframes slide{from{opacity:.6;transform:translateY(14px)}}}
+@media(max-height:440px){header{padding-block:3px}#hint{display:none}#uploads{padding:3px}#downloads{padding:4px 0}}
+@supports(corner-shape:squircle){.chip,dialog,.bubble,#messages>li{corner-shape:squircle}}

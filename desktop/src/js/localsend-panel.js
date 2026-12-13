@@ -20,7 +20,8 @@ window.LocalSendPanel = {
  },
  batchCounts(batch,incoming){
   if(!batch)return '';
-  return ' · '+this.statusLabel(incoming?'received':'delivered')+' '+(batch.finished-batch.failed-batch.cancelled)+
+  return ' · '+this.statusLabel(incoming?'received':'delivered')+' '+(batch.finished-batch.failed-batch.cancelled-(batch.paused||0))+
+   (batch.paused?' · '+this.statusLabel('paused')+' '+batch.paused:'')+
    (batch.failed?' · '+this.statusLabel('failed')+' '+batch.failed:'')+
    (batch.cancelled?' · '+this.statusLabel('cancelled')+' '+batch.cancelled:'');
  },
@@ -80,16 +81,29 @@ window.LocalSendPanel = {
  },
  queries:new Map(),
  offsets:new Map(),
+ deferHidden(id){
+  if(!document.hidden)return false;
+  this.hiddenPeer=id;
+  return true;
+ },
+ summaries:new WeakMap(),
+ summarize(paths){
+  if(paths[0]?.clipboardImage)return Promise.resolve({count:1,bytes:paths[0].clipboardImage.size});
+  if(!this.summaries.has(paths))this.summaries.set(paths,window.orbitAPI.invoke('locallink-selection-summary',paths).catch(error=>({error:error.message})));
+  return this.summaries.get(paths);
+ },
  drafts:new Map(),
  previews:new window.PreviewCache(id=>window.orbitAPI.invoke('locallink-preview-transfer',id)),
  text(tw,cn,en){return window.I18n.locale==='en'?en:window.I18n.locale==='zh-Hans'?cn:tw;},
  statusLabel(status){
-  const labels={queued:['排隊中','排队中','Queued'],receiving:['接收中','接收中','Receiving'],verifying:['正在校驗','正在校验','Verifying'],confirming:['等待送達確認','等待送达确认','Awaiting delivery confirmation'],cancelled:['已取消','已取消','Cancelled'],preparing:['正在準備檔案','正在准备文件','Preparing file'],awaiting:['等待對方接收','等待对方接收','Awaiting acceptance'],transferring:['傳輸中','传输中','Transferring'],delivered:['已送達','已送达','Delivered'],received:['已接收','已接收','Received'],failed:['傳輸失敗','传输失败','Failed']};
+  const labels={paused:['已暫停','已暂停','Paused'],queued:['排隊中','排队中','Queued'],receiving:['接收中','接收中','Receiving'],verifying:['正在校驗','正在校验','Verifying'],confirming:['等待送達確認','等待送达确认','Awaiting delivery confirmation'],cancelled:['已取消','已取消','Cancelled'],preparing:['正在準備檔案','正在准备文件','Preparing file'],awaiting:['等待對方接收','等待对方接收','Awaiting acceptance'],transferring:['傳輸中','传输中','Transferring'],delivered:['已送達','已送达','Delivered'],received:['已接收','已接收','Received'],failed:['傳輸失敗','传输失败','Failed']};
   return this.text(...(labels[status]||['狀態未知','状态未知','Unknown status']));
  },
  errorLabel(error){
   const labels={
    'File size changed while preparing folder':['準備期間檔案大小已變更，請重新傳送資料夾','准备期间文件大小已更改，请重新发送文件夹','A file changed size. Send the folder again.'],
+   'Queued file changed or device identity unavailable':['排隊檔案已變更或裝置身分無法驗證，請重新選取','排队文件已变更或设备身份无法验证，请重新选择','Queued file changed or device identity unavailable. Select files again.'],
+   'Paused by sender':['傳送端已暫停','发送端已暂停','Paused by sender'],
    'Device is no longer nearby':['裝置已離線，請重新搜尋','设备已离线，请重新搜索','Device is offline. Discover it again.'],
    'Device identity changed':['裝置身分已變更，請重新連接','设备身份已改变，请重新连接','Device identity changed. Connect to the device again.'],
    'Device certificate changed; rediscover the device':['裝置憑證已變更，請重新連接','设备证书已更改，请重新连接','Device certificate changed. Connect to the device again.'],
@@ -120,7 +134,7 @@ window.LocalSendPanel = {
   const percent=size?Math.floor(bytes*100/size):0;
   const seconds=rate>0?Math.ceil((size-bytes)/rate):0;
   const eta=seconds>0&&seconds<3600?this.text('剩餘 ','剩余 ','')+(seconds<60?seconds+'s':Math.ceil(seconds/60)+' min')+this.text('','',' left'):'';
-  return [this.size(bytes)+' / '+this.size(size),rate>0?this.size(rate)+'/s':'',eta,size?percent+'%':''].filter(Boolean).join(' · ');
+  return [record.resumedBytes?this.text('已續傳','已续传','Resumed'):'',this.size(bytes)+' / '+this.size(size),rate>0?this.size(rate)+'/s':'',eta,size?percent+'%':''].filter(Boolean).join(' · ');
  },
 
  askPin(){
@@ -134,6 +148,213 @@ window.LocalSendPanel = {
   });
  },
  browserLabel(){return this.text('瀏覽器互傳','浏览器互传','Browser sharing');},
+ forwardFile(record){
+  const t=this.text.bind(this);
+  const modal=document.createElement('dialog');
+  modal.className='ll-history-dialog ll-forward-dialog';
+  const devices=window.LocalLinkDevices;
+  modal.setAttribute('aria-labelledby','ll-forward-heading');
+  modal.innerHTML='<h2 id="ll-forward-heading"></h2><div class="ll-forward-source"><strong></strong><span></span></div>'+
+   '<label class="ll-forward-search">'+this.conversationIcon('search')+'<input type="search" autofocus></label>'+
+   '<div class="ll-forward-list" role="radiogroup"></div><footer><button type="button"></button><button type="button"></button></footer>';
+  modal.querySelector('h2').textContent=t('轉發給裝置','转发给设备','Forward to device');
+  const file=modal.querySelector('strong');
+  file.textContent=record.name;file.title=record.name;
+  modal.querySelector('.ll-forward-source span').textContent=this.size(record.size);
+  const search=modal.querySelector('input'),list=modal.querySelector('.ll-forward-list');
+  search.placeholder=t('搜尋裝置名稱或 IP','搜索设备名称或 IP','Search by device name or IP');
+  search.setAttribute('aria-label',search.placeholder);
+  list.setAttribute('aria-labelledby','ll-forward-heading');
+  const [close,forward]=modal.querySelectorAll('footer button');
+  forward.textContent=t('轉發','转发','Forward');forward.disabled=true;forward.dataset.forward=record.id;
+  let selected='',entries=[];
+  const render=()=>{
+   const q=search.value.trim().toLowerCase();
+   const visible=entries.filter(entry=>entry.match.includes(q));
+   if(!visible.some(entry=>entry.id===selected))selected='';
+   forward.disabled=!selected;
+   const focus=list.contains(document.activeElement);
+   const rows=document.createDocumentFragment();
+   for(const {id,name,ip,icon} of visible){
+    const row=document.createElement('label');
+    row.innerHTML=this.conversationIcon(icon)+'<span><strong></strong><small></small></span><input type="radio" name="forward-device" class="ll-device-check">';
+    row.querySelector('strong').textContent=name;
+    row.querySelector('small').textContent=ip;
+    const radio=row.querySelector('input');
+    radio.value=id;radio.checked=id===selected;
+    radio.onchange=()=>{selected=id;forward.disabled=false;};
+    rows.append(row);
+   }
+   if(!visible.length){
+    const empty=document.createElement('p');empty.setAttribute('role','status');
+    empty.textContent=entries.length?t('沒有符合的裝置','没有匹配的设备','No matching devices'):t('沒有可用裝置','没有可用设备','No available devices');
+    rows.append(empty);
+   }
+   list.replaceChildren(rows);
+   if(focus)(list.querySelector(':checked')||search).focus({preventScroll:true});
+  };
+  const refresh=()=>{
+   entries=window.store.getState().friends.filter(p=>p.userId.startsWith('localsend:')&&(devices.isNearby(p)||p.manualEndpoint)).map(p=>{
+    const name=devices.name(p),ip=p.ip||'';
+    return {id:p.userId,name,ip,icon:devices.icon(p),match:[name,p.username,ip].join(' ').toLowerCase()};
+   });
+   render();
+  };
+  search.oninput=render;
+  refresh();
+  forward.onclick=async()=>{
+   const peerId=selected;
+   if(!peerId)return;
+   modal.close();
+   try{
+    const result=await window.orbitAPI.invoke('locallink-forward-file',{id:record.id,peerId});
+    if(!result.ok)throw Error(this.errorLabel(result.error));
+    window.Toast?.show('LocalLink',t('已轉發','已转发','Forwarded'),'success');
+   }catch(error){window.Toast?.show('LocalLink',error.message,'error');}
+  };
+  close.textContent=t('取消','取消','Cancel');close.onclick=()=>modal.close();
+  document.body.append(modal);
+  const unsubscribe=window.store.subscribe((state,change)=>{if(change?.friends)refresh();});
+  modal.onclose=()=>{unsubscribe();modal.remove();};
+  modal.showModal();
+ },
+ async temporaryLink(record){
+  const t=this.text.bind(this),modal=document.createElement('dialog');
+  modal.className='ll-history-dialog ll-forward-dialog ll-temp-link';
+  modal.innerHTML='<h2></h2><strong></strong><section></section><p role="status"></p><footer></footer>';
+  modal.querySelector('h2').textContent=t('臨時分享連結','临时分享链接','Temporary link');
+  modal.querySelector('strong').textContent=record.name;
+  const body=modal.querySelector('section'),foot=modal.querySelector('footer'),message=modal.querySelector('p');
+  const call=(action,opts)=>window.orbitAPI.invoke('ll-temp-link',{action,id:record.id,...opts});
+  function button(text,run){
+   const b=document.createElement('button');b.textContent=text;foot.append(b);
+   b.onclick=async()=>{b.disabled=true;try{await run();}catch(e){message.textContent=e.message;}finally{b.disabled=false;}};
+   return b;
+  }
+  function field(label,values){
+   const row=document.createElement('label'),input=document.createElement(values?'select':'input');
+   row.append(label,input);body.append(row);
+   if(values)for(const [value,text] of values)input.add(new Option(text,value));
+   else input.type='checkbox';
+   return input;
+  }
+  function show(link){
+   body.replaceChildren();foot.replaceChildren();
+   const qr=window.qrcode(0,'M');qr.addData(link.url);qr.make();
+   const img=new Image();img.src=qr.createDataURL(5);img.alt='QR';
+   const url=document.createElement('p');url.textContent=link.url;
+   body.append(img,url);
+   const describe=link=>(link.code?'PIN '+link.code+' · ':'')+t('剩餘','剩余','Remaining')+' '+link.remaining+' · '+t('到期','到期','Expires')+' '+new Date(link.expires).toLocaleString();
+   message.textContent=describe(link);
+   const timer=setInterval(async()=>{
+    try{
+     const {link:current}=await call('state');
+     if(!modal.open)return;
+     if(current?.url===link.url){message.textContent=describe(current);return;}
+     clearInterval(timer);
+     body.replaceChildren();foot.replaceChildren();
+     message.textContent=t('此連結已失效','此链接已失效','Link expired or used');
+     button(t('關閉','关闭','Close'),()=>modal.close());
+    }catch{clearInterval(timer);}
+   },2000);
+   modal.addEventListener('close',()=>clearInterval(timer),{once:true});
+   button(t('停止分享','停止分享','Revoke'),async()=>{await call('stop');modal.close();});
+   button(t('關閉','关闭','Close'),()=>modal.close());
+   button(t('複製連結','复制链接','Copy link'),()=>{
+    const ok=window.orbitAPI.writeClipboard(link.url);
+    window.Toast?.show('LocalLink',ok?t('連結已複製','链接已复制','Link copied'):t('複製失敗','复制失败','Copy failed'),ok?'success':'error');
+   });
+  }
+  document.body.append(modal);modal.showModal();
+  modal.onclose=()=>modal.remove();
+  try{
+   const {addresses,tls,link}=await call('state');
+   if(link)return show(link);
+   const address=field(t('網路','网络','Network'),addresses.map(a=>[a.address,a.address]));
+   const minutes=field(t('有效期','有效期','Lifetime'),[[5,'5 min'],[15,'15 min'],[60,'1 h'],[1440,'24 h']]);minutes.value='15';
+   const limit=field(t('下載次數','下载次数','Downloads'),[1,3,10].map(n=>[n,n]));
+   const pin=field(t('六位存取碼','六位访问码','Require PIN'));pin.checked=true;
+   const allow=tls?null:field(t('允許未加密 HTTP','允许未加密 HTTP','Allow unencrypted HTTP'));
+   message.textContent=t('僅限可信任區域網路，開始下載即計次。','仅限可信局域网，开始下载即计次。','Trusted LAN only. Each download start counts.');
+   button(t('取消','取消','Cancel'),()=>modal.close());
+   const create=button(t('產生連結','生成链接','Create link'),async()=>{
+    const result=await call('create',{address:address.value,minutes:+minutes.value,limit:+limit.value,pin:pin.checked,allowHttp:!!allow?.checked});
+    if(result.link)show(result.link);
+   });
+   const sync=()=>{create.disabled=!address.value||!!(allow&&!allow.checked);};
+   if(allow)allow.onchange=sync;
+   sync();
+  }catch(e){message.textContent=e.message;button(t('關閉','关闭','Close'),()=>modal.close());}
+ },
+ showFileMenu(row,record,x,y){
+  const t=this.text.bind(this);
+  document.querySelector('.ll-file-menu')?.remove();
+  const menu=document.createElement('div');
+  menu.popover='auto';
+  menu.className='ll-file-menu';
+  menu.setAttribute('role','menu');
+  menu.setAttribute('aria-label',record.name);
+  const item=(label,icon,action)=>{
+   const button=document.createElement('button');
+   button.setAttribute('role','menuitem');
+   button.innerHTML=this.conversationIcon(icon);
+   button.append(label);
+   button.onclick=()=>{menu.hidePopover();action();};
+   menu.append(button);
+   return button;
+  };
+  item(t('複製路徑','复制路径','Copy path'),'copy',()=>{
+   const ok=window.orbitAPI.writeClipboard(record.path);
+   window.Toast?.show('LocalLink',ok?t('已複製路徑','已复制路径','Path copied'):t('複製失敗','复制失败','Copy failed'),ok?'success':'error');
+  }).dataset.copyPath=record.id;
+  item(t('轉發','转发','Forward'),'forward',()=>this.forwardFile(record)).dataset.forwardMenu=record.id;
+  item(t('臨時分享連結','临时分享链接','Temporary link'),'link',()=>this.temporaryLink(record)).dataset.tempLink=record.id;
+  if(record.integrity?.digest)item(t('複製校驗值','复制校验值','Copy checksum')+' · '+record.integrity.algorithm,'shield-check',()=>window.orbitAPI.writeClipboard(record.integrity.digest));
+  if(row.openGrant&&window.orbitAPI.dbGetSetting('agent.enabled',false)){
+   item(t('MCP 授權','MCP 授权','MCP access'),'shield',row.openGrant);
+  }
+  menu.onkeydown=event=>{
+   if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+    event.preventDefault();
+    const first=menu.firstElementChild,last=menu.lastElementChild;
+    (event.key==='Home'?first:event.key==='End'?last:document.activeElement===first?last:first).focus();
+   }else if(event.key==='Tab')menu.hidePopover();
+  };
+  menu.ontoggle=()=>{if(!menu.matches(':popover-open'))menu.remove();};
+  // Keep the popover inside the active modal when opened from history.
+  (row.closest('dialog')||document.body).append(menu);
+  menu.showPopover();
+  menu.style.left=Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+'px';
+  menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+'px';
+  menu.firstElementChild.focus({preventScroll:true});
+ },
+ bindFileActions(container,records){
+  for(const row of container.querySelectorAll('.ll-history-row,.ll-transfer[data-transfer-id]')){
+   const record=records.get(row.dataset.transferId||row.dataset.historyId);
+   if(!record?.path||record.kind==='text'||!['received','delivered'].includes(record.status))continue;
+   const target=row.querySelector('.ll-bubble')||row;
+   target.oncontextmenu=event=>{
+    const selection=window.getSelection();
+    if(selection?.toString()&&target.contains(selection.anchorNode))return;
+    event.preventDefault();event.stopPropagation();
+    this.showFileMenu(row,record,event.clientX,event.clientY);
+   };
+   target.onkeydown=event=>{
+    if(event.key!=='ContextMenu'&&!(event.shiftKey&&event.key==='F10'))return;
+    event.preventDefault();event.stopPropagation();
+    const rect=event.target.getBoundingClientRect();
+    this.showFileMenu(row,record,rect.left,rect.bottom);
+   };
+   const handle=row.querySelector('.ll-file-main,[data-history-peer]');
+   if(handle){
+    handle.draggable=true;
+    handle.ondragstart=event=>{
+     event.preventDefault();event.stopPropagation();
+     window.orbitAPI.send('locallink-drag-file',record.id);
+    };
+   }
+  }
+ },
  history(initialPeer, batchId){
   if(document.getElementById('ll-history-dialog'))return;
   const t=this.text.bind(this),esc=window.Sanitize.escapeHtml;
@@ -147,11 +368,13 @@ window.LocalSendPanel = {
   if(batchId){dialog.querySelector('#ll-history-status').value='failed';device.disabled=true;}
   const limit=100;let offset=0;
   const render=()=>{
+   const peers=new Map(window.store.getState().friends.map(peer=>[peer.userId,peer]));
    const rows=window.orbitAPI.sendSync('locallink-list-transfers',{batchId,peerId:dialog.querySelector('#ll-history-device').value||undefined,query:dialog.querySelector('input').value,direction:dialog.querySelector('select').value,status:dialog.querySelector('#ll-history-status').value,kind:dialog.querySelector('#ll-history-kind').value,from:dialog.querySelector('#ll-history-from').value?new Date(dialog.querySelector('#ll-history-from').value+'T00:00:00').getTime():undefined,to:dialog.querySelector('#ll-history-to').value?new Date(dialog.querySelector('#ll-history-to').value+'T23:59:59.999').getTime()+1:undefined,limit,offset});
    dialog.querySelector('.ll-history-rows').innerHTML=rows.map(r=>{
-    const peer=window.store.getState().friends.find(p=>p.userId===r.peerId);
-    return '<div class="ll-history-row">'+(r.direction==='incoming'&&r.status==='received'&&r.path?'<input type="checkbox" data-cleanup-id="'+esc(r.id)+'" aria-label="'+esc(t('選取 ','选择 ','Select ')+r.name)+'">':'')+'<button data-history-peer="'+esc(r.peerId)+'"><strong>'+esc(r.name)+'</strong><span>'+esc(r.peerId==='web:browser'?this.browserLabel():peer?window.LocalLinkDevices.name(peer):r.peerId)+' · '+esc(this.statusLabel(r.status)+(r.routeLabel?' · '+r.routeLabel:''))+' · '+new Date(r.startedAt||r.time).toLocaleString()+'</span></button>'+(['delivered','received','failed','cancelled'].includes(r.status)?'<button data-remove-record="'+esc(r.id)+'">'+t('移除記錄','移除记录','Remove record')+'</button>':'')+(r.direction==='incoming'&&r.status==='received'&&r.path?'<button data-trash-file="'+esc(r.id)+'">'+t('清理檔案','清理文件','Clean up file')+'</button>':'')+'</div>';
+    const peer=peers.get(r.peerId);
+    return '<div class="ll-history-row" data-history-id="'+esc(r.id)+'">'+(r.direction==='incoming'&&r.status==='received'&&r.path?'<input type="checkbox" data-cleanup-id="'+esc(r.id)+'" aria-label="'+esc(t('選取 ','选择 ','Select ')+r.name)+'">':'')+'<button data-history-peer="'+esc(r.peerId)+'"><strong>'+esc(r.name)+'</strong><span>'+esc(r.peerId==='web:browser'?this.browserLabel():peer?window.LocalLinkDevices.name(peer):r.peerId)+' · '+esc(this.statusLabel(r.status)+(r.routeLabel?' · '+r.routeLabel:''))+' · '+new Date(r.startedAt||r.time).toLocaleString()+'</span></button>'+(['delivered','received','failed','cancelled'].includes(r.status)?'<button data-remove-record="'+esc(r.id)+'">'+t('移除記錄','移除记录','Remove record')+'</button>':'')+(r.direction==='incoming'&&r.status==='received'&&r.path?'<button data-trash-file="'+esc(r.id)+'">'+t('清理檔案','清理文件','Clean up file')+'</button>':'')+'</div>';
    }).join('')||'<p>'+t('沒有符合的記錄','没有匹配的记录','No matching records')+'</p>';
+   this.bindFileActions(dialog,new Map(rows.map(row=>[row.id,row])));
    cleanup.disabled=true;
    dialog.querySelectorAll('[data-cleanup-id]').forEach(input=>input.onchange=()=>{cleanup.disabled=!dialog.querySelector('[data-cleanup-id]:checked');});
    dialog.querySelector('#ll-history-newer').hidden=offset===0;
@@ -201,6 +424,7 @@ window.LocalSendPanel = {
   const selection=focused&&activeElement.selectionStart;
   const nearby=window.LocalLinkDevices.isNearby(peer), busy=this.busy.has(peer.userId);
   const canSend=nearby||peer.manualEndpoint===true;
+  const queueable=!canSend&&/^localsend:[0-9a-f]{64}$/.test(peer.userId);
   const name=window.LocalLinkDevices.name(peer);
   const query=this.queries.get(peer.userId)||'',limit=100,offset=this.offsets.get(peer.userId)||0;
   const records=window.orbitAPI.sendSync('locallink-list-transfers',{peerId:peer.userId,query,limit,offset}).reverse();
@@ -232,11 +456,35 @@ window.LocalSendPanel = {
    }else feed+=html;
   }
   const visibleBatches=new Set();
+  const folders=new Map();
+  const folderKey=r=>JSON.stringify([r.batchId,r.name.split('/')[0]]);
+  if(!query)for(const row of records){
+   if(!row.batchId||!row.name?.includes('/')||row.kind==='text')continue;
+   const key=folderKey(row);
+   if(!folders.has(key))folders.set(key,[]);
+   folders.get(key).push(row);
+  }
   for(const r of records){
    const date=new Date(r.startedAt||r.time), day=dayFormat.format(date);
    if(day!==lastDate){feed+='<div class="ll-date"><span>'+esc(day)+'</span></div>';lastDate=day;}
    const incoming=r.direction==='incoming'||r.status==='received';
-   if(r.batchCount>8 && !query){
+   const group=!query&&r.name?.includes('/')&&folders.get(folderKey(r));
+   if(group){
+    const key=folderKey(r),expanded=this.expandedBatches.has(key);
+    if(!visibleBatches.has(key)){
+     visibleBatches.add(key);
+     const ready=group.filter(x=>['received','delivered'].includes(x.status));
+     const title=r.name.split('/')[0];
+     const total=group.reduce((sum,x)=>sum+(x.size||0),0);
+     const stats=r.batchCount>limit?window.orbitAPI.sendSync('locallink-folder-summary',{batchId:r.batchId,root:title}):null;
+     const file=stats?.file||ready.find(x=>x.path)?.id;
+     const pageLabel=stats?.total>group.length?' · '+t('本頁','本页','On page')+' '+group.length:'';
+     feed+='<article class="ll-transfer '+(incoming?'ll-incoming':'ll-outgoing')+'"><div class="ll-bubble"><div class="ll-file-main"><span class="ll-file-icon">'+icon('folder')+'</span><div class="ll-file-copy"><strong>'+esc(title)+'</strong><span>'+(stats?.ready??ready.length)+' / '+(stats?.total??group.length)+' '+t('個檔案','个文件','files')+' · '+this.size(stats?.bytes??total)+pageLabel+'</span></div></div>'+
+      '<div class="ll-file-actions">'+(file?'<button data-root="'+esc(file)+'">'+icon('folder-open')+t('開啟資料夾','打开文件夹','Open folder')+'</button>':'')+
+      '<button data-show-batch="'+esc(key)+'" aria-expanded="'+expanded+'">'+icon(expanded?'chevron-up':'chevron-down')+(expanded?t('收合','收起','Collapse'):t('展開','展开','Expand'))+'</button></div></div></article>';
+    }
+    if(!expanded&&!['failed','cancelled','transferring','receiving'].includes(r.status))continue;
+   }else if(r.batchCount>8 && !query){
     if(!visibleBatches.has(r.batchId)){
      visibleBatches.add(r.batchId);
      const batch=this.batches.get(r.batchId)||window.orbitAPI.sendSync('locallink-batch-summary',r.batchId);
@@ -264,13 +512,13 @@ window.LocalSendPanel = {
    const status='<div class="ll-file-state '+(failed?'ll-error':'')+'">'+icon(failed?'circle-alert':done?'check-check':'clock-3')+'<span>'+esc(this.statusLabel(r.status))+'</span></div>';
    const cancelLabel=t('取消本批次','取消本批次','Cancel batch');
    const retry=!incoming&&(failed||r.status==='cancelled');
-   addFileCard(r.id,'<article class="ll-transfer '+(incoming?'ll-incoming':'ll-outgoing')+'" data-transfer-id="'+esc(r.id)+'" data-status="'+esc(r.status)+'">'+
-    '<div class="ll-bubble'+(active?' ll-active-transfer':'')+'">'+(r.kind==='text'?'<p class="ll-text-content selectable">'+esc(r.text||'')+'</p>':((done&&r.path&&imageCard?'<img class="ll-image-preview" data-preview="'+esc(r.id)+'" alt="'+esc(r.name)+'" hidden>':'')+'<div class="ll-file-main"><span class="ll-file-icon">'+icon(fileIcon)+'</span><div class="ll-file-copy"><strong class="selectable">'+esc(r.name)+'</strong>'+(!active?'<span>'+this.size(r.size)+'</span>':'')+'</div></div>'))+
+   addFileCard(r.id,'<article class="ll-transfer '+(group?'ll-folder-entry ':'')+(incoming?'ll-incoming':'ll-outgoing')+'" data-transfer-id="'+esc(r.id)+'" data-status="'+esc(r.status)+'">'+
+    '<div class="ll-bubble'+(active?' ll-active-transfer':'')+'">'+(r.kind==='text'?'<p class="ll-text-content selectable">'+esc(r.text||'')+'</p>':((done&&r.path&&imageCard?'<img class="ll-image-preview" data-preview="'+esc(r.id)+'" alt="'+esc(r.name)+'" hidden>':'')+'<div class="ll-file-main"><span class="ll-file-icon">'+icon(fileIcon)+'</span><div class="ll-file-copy"><strong class="selectable">'+esc(group?r.name.slice(r.name.indexOf('/')+1):r.name)+'</strong>'+(!active?'<span>'+this.size(r.size)+'</span>':'')+'</div></div>'))+
     (done||retry?'<div class="ll-message-footer">':'')+
     (active?'<button class="ll-icon-button ll-transfer-cancel" data-cancel="'+esc(r.id)+'" title="'+cancelLabel+'" aria-label="'+cancelLabel+'">'+icon('x')+'</button>'+
      '<div class="ll-active-transfer-details">'+status+(progress?'<span class="ll-progress-metrics">'+this.progressMetrics(r)+'</span>':r.size?'<span>'+this.size(r.size)+'</span>':'')+'</div>'+
      (progress?'<div class="ll-progress"><progress max="'+Math.max(1,r.size)+'" value="'+Math.min(r.bytes,r.size)+'" aria-label="'+esc(this.statusLabel(r.status))+'"></progress></div>':''):status)+
-    (retry?'<div class="ll-file-actions"><button data-retry="'+esc(r.id)+'" '+(!canSend||busy?'disabled':'')+'>'+icon('rotate-ccw')+t('重試','重试','Retry')+'</button></div>':'')+
+    (retry?'<div class="ll-file-actions"><button data-retry="'+esc(r.id)+'" '+(!canSend||busy?'disabled':'')+'>'+icon('rotate-ccw')+(failed&&r.resumeId?t('繼續傳送','继续发送','Resume'):t('重試','重试','Retry'))+'</button></div>':'')+
     (done&&(r.path||r.kind==='text')?'<div class="ll-file-actions">'+
      (r.path?'<button data-open="'+esc(r.id)+'">'+icon('file')+t('開啟','打开','Open')+'</button><button data-folder="'+esc(r.id)+'">'+icon('folder-open')+t('所在資料夾','所在目录','Show in folder')+'</button>':'')+
      (r.path&&fileIcon==='file-image'?'<button data-copy-image="'+esc(r.id)+'" title="'+t('複製圖片','复制图片','Copy image')+'" aria-label="'+t('複製圖片','复制图片','Copy image')+'">'+icon('copy')+'</button>':'')+
@@ -294,7 +542,7 @@ window.LocalSendPanel = {
    '<header class="chat-header ll-chat-header"><span class="ll-device-icon">'+icon(window.LocalLinkDevices.icon(peer))+'</span><div class="ll-peer-heading"><h2>'+esc(name)+'</h2><p><span class="ll-presence '+(nearby?'online':'')+'"></span>'+t(nearby?'附近的裝置':'裝置離線',nearby?'附近的设备':'设备离线',nearby?'Nearby device':'Device offline')+'<span class="ll-protocol"> · '+esc(window.LocalLinkDevices.clientLabel(peer))+'</span></p></div><span class="ll-header-route"><select id="device-transfer-route" aria-label="'+t('傳輸路線','传输线路','Transfer route')+'"><option>'+t('自動','自动','Auto')+'</option></select></span><button type="button" class="ll-icon-button" id="ll-find" aria-label="'+searchLabel+'" title="'+searchLabel+' (Ctrl / ⌘ + F)" aria-expanded="'+searching+'" aria-controls="ll-find-bar">'+icon('search')+'</button><button id="ll-open-receive-folder" class="ll-header-folder" title="'+t('開啟接收資料夾','打开接收文件夹','Open receive folder')+'">'+icon('folder-open')+'<span>'+t('開啟資料夾','打开文件夹','Open folder')+'</span></button><button id="btn-device-details" class="ll-icon-button" title="'+t('裝置詳情','设备详情','Device details')+'" aria-label="'+t('裝置詳情','设备详情','Device details')+'">'+icon('info')+'</button></header>'+
    '<div class="ll-conversation-tools" id="ll-find-bar" '+(searching?'':'hidden')+'>'+icon('search')+'<input id="ll-search-files" type="search" value="'+esc(query)+'" placeholder="'+t('搜尋此裝置的檔案','搜索此设备的文件','Search files on this device')+'" aria-label="'+searchLabel+'"><span role="status">'+(query?records.length+(records.length===limit?'+':''):'')+'</span><button class="ll-icon-button" id="ll-prev-find" title="'+prevLabel+'" aria-label="'+prevLabel+'" '+(!query||records.length<2?'disabled':'')+'>'+icon('chevron-up')+'</button><button class="ll-icon-button" id="ll-next-find" title="'+nextLabel+'" aria-label="'+nextLabel+'" '+(!query||records.length<2?'disabled':'')+'>'+icon('chevron-down')+'</button><button type="button" class="ll-icon-button" id="ll-end-find" title="'+closeLabel+'" aria-label="'+closeLabel+'">'+icon('x')+'</button></div>'+
    '<div class="ll-timeline" role="region" aria-label="'+t('檔案會話','文件会话','File conversation')+'" tabindex="0" data-peer-id="'+esc(peer.userId)+'">'+(offset?'<button id="ll-newer-records" class="ll-load-more">'+t('較新記錄','较新记录','Newer records')+'</button>':'')+(records.length===limit?'<button id="ll-more-records" class="ll-load-more">'+t('載入更早記錄','加载更早记录','Load earlier records')+'</button>':'')+(feed||(query?'<p class="ll-conversation-empty">'+t('沒有符合的檔案','没有匹配的文件','No matching files')+'</p>':'<div class="ll-conversation-empty"><span class="ll-empty-icon">'+icon('files')+'</span><h3>'+t('與此裝置分享檔案','与此设备分享文件','Share files with this device')+'</h3><p>'+t('傳送和接收的檔案會依時間顯示在這裡','发送和接收的文件会按时间显示在这里','Sent and received files appear here in order')+'</p></div>'))+'</div>'+
-   '<footer class="ll-composer"><p id="localsend-feedback" role="status"'+(feedback?.temporary?' class="ll-feedback-neutral"':'')+'>'+esc(feedback?.message||'')+'</p><div class="ll-compose-wrapper"><button id="localsend-send" class="ll-icon-button" title="'+t('選擇檔案','选择文件','Choose files')+'" aria-label="'+t('選擇檔案','选择文件','Choose files')+'" '+(busy||!canSend?'disabled':'')+'>'+icon('file')+'</button><textarea id="ll-message-input" rows="1" maxlength="65000" placeholder="'+t(canSend?'輸入文字、連結，或拖入檔案':'裝置離線，仍可查看記錄',canSend?'输入文字、链接，或拖入文件':'设备离线，仍可查看记录',canSend?'Write text, a link, or drop files':'Offline — saved history is available')+'" aria-label="'+t('文字或連結','文字或链接','Text or link')+'">'+esc(this.drafts.get(peer.userId)||'')+'</textarea><button id="ll-send-text" class="ll-send" '+(busy||!canSend||!this.drafts.get(peer.userId)?.trim()?'disabled':'')+'>'+icon('send')+t('傳送','发送','Send')+'</button></div></footer></section>';
+   '<footer class="ll-composer"><p id="localsend-feedback" role="status"'+(feedback?.temporary?' class="ll-feedback-neutral"':'')+'>'+esc(feedback?.message||'')+'</p><div class="ll-compose-wrapper ll-capsule"><button id="localsend-send" class="ll-icon-button" title="'+t('選擇檔案','选择文件','Choose files')+'" aria-label="'+t('選擇檔案','选择文件','Choose files')+'" '+(busy||(!canSend&&!queueable)?'disabled':'')+'>'+icon('file')+'</button><textarea id="ll-message-input" rows="1" maxlength="65000" placeholder="'+t(canSend?'輸入文字、連結，或拖入檔案':'裝置離線，仍可查看記錄',canSend?'输入文字、链接，或拖入文件':'设备离线，仍可查看记录',canSend?'Write text, a link, or drop files':'Offline — saved history is available')+'" aria-label="'+t('文字或連結','文字或链接','Text or link')+'">'+esc(this.drafts.get(peer.userId)||'')+'</textarea><button id="ll-send-text" class="ll-send" '+(busy||!canSend||!this.drafts.get(peer.userId)?.trim()?'disabled':'')+'>'+icon('send')+'</button></div></footer></section>';
   const next=shell.content.firstElementChild;
   const nextTimeline=next.querySelector('.ll-timeline');
   if(same && fileCards.size){
@@ -357,7 +605,7 @@ window.LocalSendPanel = {
     more.hidden=shown===omitted.length;
    };
    more.onclick=showFolders;
-   details.ontoggle=()=>{if(details.open&&!shown)showFolders();};
+   showFolders();
    host.querySelector('.ll-compose-wrapper').before(details);
   }
   timeline.dataset.latest=latestId;
@@ -393,7 +641,9 @@ window.LocalSendPanel = {
    this.busy.add(peer.userId);this.feedback.delete(peer.userId);this.skippedFolders.delete(peer.userId);this.render(peer,host);
    try{
     const result=await window.orbitAPI.invoke(channel,payload);
-    if(result.preparationCancelled)this.setFeedback(peer.userId,t('已取消準備','已取消准备','Preparation cancelled'),true);
+    if(result.queued)this.setFeedback(peer.userId,t('已加入傳輸佇列','已加入传输队列','Queued for delivery'),true);
+    else if(result.selection)this.droppedFiles.set(peer.userId,mergeSelection([...(this.droppedFiles.get(peer.userId)||[]),...result.selection]));
+    else if(result.preparationCancelled)this.setFeedback(peer.userId,t('已取消準備','已取消准备','Preparation cancelled'),true);
     else if(result.cancelled&&result.ok===false)this.setFeedback(peer.userId,this.statusLabel('cancelled'),true);
     else if(!result.ok&&!result.cancelled)this.setFeedback(peer.userId,this.errorLabel(result.error));
     else if(result.emptyFolders?.length)this.skippedFolders.set(peer.userId,result.emptyFolders);
@@ -416,9 +666,31 @@ window.LocalSendPanel = {
    catch(error){this.setFeedback(peer.userId,error.message);}
   };
   host.querySelector('#localsend-send').onclick=()=>run('locallink-send-selected',peer.userId);
-  const folder=document.createElement('button');folder.className='ll-icon-button';folder.id='ll-send-folder';folder.title=t('傳送資料夾','发送文件夹','Send folder');folder.setAttribute('aria-label',folder.title);folder.innerHTML=icon('folder-plus');folder.disabled=busy||!canSend;folder.onclick=()=>run('locallink-send-folder',peer.userId);host.querySelector('#localsend-send').after(folder);window.lucide.createIcons({root:folder});
+  const folder=document.createElement('button');folder.className='ll-icon-button';folder.id='ll-send-folder';folder.title=t('傳送資料夾','发送文件夹','Send folder');folder.setAttribute('aria-label',folder.title);folder.innerHTML=icon('folder-plus');folder.disabled=busy||(!canSend&&!queueable);folder.onclick=()=>run('locallink-send-folder',peer.userId);host.querySelector('#localsend-send').after(folder);window.lucide.createIcons({root:folder});
   const message=host.querySelector('#ll-message-input');
-  message.oninput=()=>{this.drafts.set(peer.userId,message.value);host.querySelector('#ll-send-text').disabled=busy||!canSend||!message.value.trim();};
+  const capsule=message.parentElement;
+  const submit=host.querySelector('#ll-send-text');
+  const sendLabel=t('傳送','发送','Send');
+  submit.title=sendLabel;
+  submit.setAttribute('aria-label',sendLabel);
+  const fitMessage=()=>{
+   if(message.hidden||!message.isConnected)return;
+   const atEnd=timeline.scrollHeight-timeline.scrollTop-timeline.clientHeight<3;
+   // Measure at the single-line width so a wrapped line cannot oscillate
+   // between the full-width editor and the inline layout.
+   const scroll=message.scrollTop;
+   capsule.classList.remove('ll-multiline');
+   if(message.value.includes('\n')||message.scrollHeight>message.clientHeight||message.clientHeight>26){
+    capsule.classList.add('ll-multiline');
+   }
+   if(scroll)message.scrollTop=scroll;
+   if(atEnd)timeline.scrollTop=timeline.scrollHeight;
+  };
+  message.oninput=()=>{
+   if(message.value)this.drafts.set(peer.userId,message.value);else this.drafts.delete(peer.userId);
+   submit.disabled=busy||!canSend||!message.value.trim();
+   fitMessage();
+  };
   const sendText=()=>{if(canSend&&!this.busy.has(peer.userId)&&message.value.trim())run('locallink-send-content',{peerId:peer.userId,text:message.value});};
   host.querySelector('#ll-send-text').onclick=sendText;
   message.onkeydown=event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();sendText();}};
@@ -427,14 +699,19 @@ window.LocalSendPanel = {
    const files=[...(event.clipboardData?.files||[])];if(!files.length)return;
    event.preventDefault();
    const paths=files.map(file=>window.orbitAPI.getPathForFile(file)).filter(Boolean);
-   if(paths.length===files.length){run('locallink-send-paths',{peerId:peer.userId,paths});return;}
+   if(paths.length===files.length){this.droppedFiles.set(peer.userId,mergeSelection([...staged,...paths]));this.render(peer,host);return;}
    const file=files[0];if(!file.type.startsWith('image/')||file.size>32*1024*1024){this.setFeedback(peer.userId,t('請選擇約 33.55 MB 以內的圖片','请选择约 33.55 MB 以内的图片','Choose an image up to about 33.55 MB'));return;}
-   run('locallink-send-content',{peerId:peer.userId,type:file.type,bytes:new Uint8Array(await file.arrayBuffer())});
+   if(staged.length){this.setFeedback(peer.userId,t('請先傳送或清除待傳送檔案','请先发送或清除待发送文件','Send or clear pending files first'),true);return;}
+   this.droppedFiles.set(peer.userId,[{path:file.name||'Clipboard.png',clipboardImage:file}]);
+   this.render(peer,host);
   };
   host.querySelectorAll('[data-failed-batch]').forEach(button=>button.onclick=()=>this.history(peer.userId,button.dataset.failedBatch));
   host.querySelectorAll('[data-show-batch]').forEach(button=>button.onclick=()=>{
    const id=button.dataset.showBatch;
-   if(this.expandedBatches.has(id))this.expandedBatches.delete(id);else this.expandedBatches.add(id);
+   if(this.expandedBatches.has(id))this.expandedBatches.delete(id);else {
+    this.expandedBatches.add(id);
+    if(this.expandedBatches.size>128)this.expandedBatches.delete(this.expandedBatches.values().next().value);
+   }
    this.render(peer,host);
   });
   host.querySelectorAll('[data-trash-image]:enabled').forEach(button=>button.onclick=async()=>{
@@ -490,7 +767,9 @@ window.LocalSendPanel = {
    const r=recordsById.get(card.dataset.transferId);
    if(!r||r.direction!=='incoming'||r.status!=='received')return;
    card.oncontextmenu=e=>{
-    e.preventDefault();e.stopPropagation();
+    e.preventDefault();e.stopPropagation();card.openGrant();
+   };
+   card.openGrant=()=>{
     const key='agent.item.'+r.id,allowed=window.orbitAPI.dbGetSetting(key,false);
     const dlg=document.createElement('dialog'),btn=document.createElement('button');
     btn.textContent=allowed?t('撤銷此項 MCP 授權','撤销此项 MCP 授权','Revoke this item’s MCP grant'):t('允許 MCP 讀取此項','允许 MCP 读取此项','Allow MCP to read this item');
@@ -555,7 +834,14 @@ window.LocalSendPanel = {
   host.querySelector('#ll-newer-records')?.addEventListener('click',()=>{this.offsets.set(peer.userId,Math.max(0,offset-limit));this.render(peer,host);});
   host.querySelectorAll('[data-retry]').forEach(button=>button.onclick=async()=>{const r=recordsById.get(button.dataset.retry);let pin;if(r?.error?.includes('HTTP 401')){pin=await this.askPin();if(pin===null)return;}run('locallink-retry-transfer',{id:button.dataset.retry,pin});});
   host.querySelectorAll('[data-cancel]').forEach(button=>button.onclick=async()=>{button.disabled=true;await window.orbitAPI.invoke('locallink-cancel-transfer',button.dataset.cancel);});
-  const mergeSelection=items=>[...new Map(items.map(item=>[typeof item==='string'?item:item.path,item])).values()];
+  const mergeSelection=items=>{
+   const image=items.find(item=>item.clipboardImage);
+   if(image&&items.length>1){
+    this.setFeedback(peer.userId,t('請先傳送或清除待傳送圖片','请先发送或清除待发送图片','Send or clear the pending image first'),true);
+    return [image];
+   }
+   return [...new Map(items.map(item=>[typeof item==='string'?item:item.path,item])).values()];
+  };
   const searchButton=document.createElement('button');
   searchButton.className='ll-icon-button';searchButton.title=t('搜尋本機檔案','搜索本机文件','Search local files');
   searchButton.setAttribute('aria-label',searchButton.title);searchButton.innerHTML=icon('search');folder.after(searchButton);
@@ -573,7 +859,7 @@ window.LocalSendPanel = {
     clear.onclick=()=>{query.value='';schedule();query.focus();};
     query.placeholder=searchButton.title;query.setAttribute('aria-label',query.placeholder);
     cancel.textContent=t('取消','取消','Cancel');cancel.onclick=()=>dialog.close();
-    send.textContent=t('確認傳送','确认发送','Confirm send');
+    send.textContent=t('加入待傳送','加入待发送','Add to draft');
     function update(){
       count.textContent=t('已選擇 '+selected.size+' 項','已选择 '+selected.size+' 项',selected.size+' selected');
       send.disabled=!selected.size;
@@ -581,12 +867,8 @@ window.LocalSendPanel = {
     send.onclick=async()=>{
       if(!selected.size||!stillActive())return;
       const paths=[...selected];dialog.close();
-      const result=await run('locallink-send-paths',{peerId:peer.userId,paths});
-      const remaining=result?.remaining??(result?.ok?[]:paths);
-      if(remaining.length){
-        this.droppedFiles.set(peer.userId,mergeSelection([...(this.droppedFiles.get(peer.userId)||[]),...remaining]));
-        if(stillActive())this.render(peer,host);
-      }
+      this.droppedFiles.set(peer.userId,mergeSelection([...(this.droppedFiles.get(peer.userId)||[]),...paths]));
+      this.render(peer,host);
     };
     let timer,revision=0;
     function schedule(){
@@ -632,55 +914,128 @@ window.LocalSendPanel = {
     window.lucide.createIcons({root:dialog});dialog.showModal();query.focus();
   };
   const staged=this.droppedFiles.get(peer.userId)||[];
-  if(staged.length){
-   const draft=document.createElement('div');draft.className=hadDraft?'ll-draft-row':'ll-draft-row ll-enter';
-   const bar=document.createElement('div');bar.className='ll-draft-bubble';
-   const fileIcon=document.createElement('span');fileIcon.className='ll-file-icon';fileIcon.innerHTML=icon(staged.length===1?'file':'files');
-   fileIcon.setAttribute('aria-hidden','true');
-   const details=document.createElement('div');details.className='ll-draft-details';
-   const label=document.createElement('strong');
-   label.textContent=t('待傳送','待发送','Ready to send')+' · '+staged.length;
+  this.composerObserver?.disconnect();
+  if(!staged.length){
+   fitMessage();
+   let width=capsule.clientWidth;
+   this.composerObserver=new ResizeObserver(()=>{
+    if(width!==capsule.clientWidth){width=capsule.clientWidth;fitMessage();}
+   });
+   this.composerObserver.observe(capsule);
+  }else{
+   // Attachments and text are separate sends. Keep an existing text draft intact.
+   message.hidden=true;
+   capsule.classList.add('ll-draft-row');
+   const strip=document.createElement('div');
+   strip.className='ll-draft-bubble'+(hadDraft?'':' ll-enter');
    const list=document.createElement('ul');
-   for(const item of staged.slice(0,5)){
-    const path=typeof item==='string'?item:item.path;
-    const row=document.createElement('li');row.textContent=path.split(/[\\/]/).filter(Boolean).pop()||path;row.title=path;list.append(row);
+   strip.append(list);
+   const details=document.createElement('div');details.className='ll-draft-details';
+   const label=document.createElement('strong');label.setAttribute('role','status');
+   label.textContent=t('正在統計…','正在统计…','Counting…');
+   details.append(label);
+   if(message.value){
+    const hint=document.createElement('small');
+    hint.textContent=t('文字草稿已保留','文字草稿已保留','Text saved as draft');
+    details.append(hint);
    }
-   if(staged.length>5){const more=document.createElement('li');more.textContent='+ '+(staged.length-5);list.append(more);}
-   const clear=document.createElement('button');clear.className='ll-icon-button ll-draft-cancel';clear.innerHTML=icon('x');
-   clear.title=t('取消待傳送','取消待发送','Cancel pending files');clear.setAttribute('aria-label',clear.title);
-   clear.onclick=()=>{this.droppedFiles.delete(peer.userId);this.render(peer,host);host.querySelector('#ll-message-input').focus();};
-   const send=document.createElement('button');send.className='ll-send ll-draft-confirm';send.innerHTML=icon('send');send.append(t('傳送','发送','Send'));send.disabled=busy||!canSend;
-   send.title=t('確認傳送','确认发送','Confirm send');
+   const cancelLabel=t('取消待傳送','取消待发送','Cancel pending files');
+   const remove=(index)=>{
+    const left=staged.filter((_,i)=>i!==index);
+    if(index!==null&&left.length)this.droppedFiles.set(peer.userId,left);
+    else this.droppedFiles.delete(peer.userId);
+    this.render(peer,host);
+    const remaining=host.querySelectorAll('.ll-chip-remove');
+    (remaining[Math.min(index,remaining.length-1)]||host.querySelector('#ll-message-input')).focus({preventScroll:true});
+   };
+   const removeButton=(name,index)=>{
+    const button=document.createElement('button');
+    button.className='ll-icon-button '+(index===null||staged.length===1?'ll-draft-cancel ':'')+(index===null?'':'ll-chip-remove');
+    button.title=index===null||staged.length===1?cancelLabel:t('移除 ','移除 ','Remove ')+name;
+    button.setAttribute('aria-label',button.title);
+    button.innerHTML=icon('x');
+    button.onclick=()=>remove(index);
+    return button;
+   };
+   if(staged.length>1)strip.append(removeButton('',null));
+   let shown=0,items=[];
+   const more=document.createElement('button');
+   more.className='ll-chip-more';
+   const paint=(row,index)=>{
+    const item=items[index];
+    const kind=item?.directory?'folder':staged[index].clipboardImage?'image':'file';
+    row.querySelector('.ll-chip-icon').innerHTML=icon(kind);
+    row.querySelector('small').textContent=item?
+     (item.directory?item.count+' '+t('個檔案','个文件',item.count===1?'file':'files')+' · ':'')+this.size(item.bytes):'';
+   };
+   const appendPage=()=>{
+    more.remove();
+    const end=Math.min(staged.length,shown+40);
+    for(;shown<end;shown++){
+     const item=staged[shown],path=typeof item==='string'?item:item.path;
+     const name=path.split(/[\\/]/).filter(Boolean).pop()||path;
+     const row=document.createElement('li');row.title=path;
+     row.innerHTML='<span class="ll-chip-icon"></span><div><span></span><small></small></div>';
+     row.querySelector('div span').textContent=name;
+     row.append(removeButton(name,shown));paint(row,shown);list.append(row);
+    }
+    if(shown<staged.length){more.textContent='+ '+(staged.length-shown);list.append(more);}
+   };
+   more.onclick=()=>{const next=shown;appendPage();list.children[next]?.scrollIntoView({block:'nearest',inline:'start'});};
+   appendPage();
+   capsule.prepend(strip);message.after(details);
+   const send=submit;send.classList.add('ll-draft-confirm');send.disabled=true;
+   this.summarize(staged).then(result=>{
+    if(!label.isConnected)return;
+    items=result.items||[result];
+    list.querySelectorAll('li').forEach(paint);
+    label.textContent=result.error||!result.count?this.errorLabel(result.error||'Only empty folders selected'):(queueable?t('上線後傳送','上线后发送','Send when online'):t('待傳送','待发送','Ready to send'))+' · '+result.count+' '+t('個檔案','个文件',result.count===1?'file':'files')+' · '+this.size(result.bytes);
+    send.disabled=busy||(!canSend&&!queueable)||!result.count;
+   });
+   send.title=queueable?t('上線後傳送','上线后发送','Send when online'):t('確認傳送','确认发送','Confirm send');
+   if(queueable)send.setAttribute('aria-label',send.title);
    send.onclick=async()=>{
+    send.disabled=true;
+    const image=staged[0]?.clipboardImage;
+    let bytes;
+    try{if(image)bytes=new Uint8Array(await image.arrayBuffer());}
+    catch(error){send.disabled=false;this.setFeedback(peer.userId,error.message);return;}
+    if(!stillActive()||this.droppedFiles.get(peer.userId)!==staged)return;
     this.droppedFiles.delete(peer.userId);
-    const result=await run('locallink-send-paths',{peerId:peer.userId,paths:staged});
-    const retry=result?.remaining??(result?.ok?[]:staged);
+    const result=image?await run('locallink-send-content',{peerId:peer.userId,type:image.type,bytes}):await run(queueable?'ll-queue':'locallink-send-paths',{action:'add',peerId:peer.userId,paths:staged});
+    const retry=result?.cancelled?[]:(result?.remaining??(result?.ok?[]:staged));
     if(retry.length){
      this.droppedFiles.set(peer.userId,mergeSelection([...(this.droppedFiles.get(peer.userId)||[]),...retry]));
      if(stillActive())this.render(peer,host);
     }
    };
-   details.append(label,list);bar.append(fileIcon,details,send);draft.append(clear,bar);
-   host.querySelector('.ll-compose-wrapper').before(draft);
-   window.lucide.createIcons({root:draft});
   }
   timeline.scrollTop=follow?timeline.scrollHeight:top;
   updateJump();
   host.querySelector('.ll-conversation').dataset.dropLabel=t('放開以準備傳送給 ','松开以准备发送给 ','Drop to prepare files for ')+name;
-  this.bindFileDrop(host.querySelector('.ll-conversation'),()=>canSend,paths=>{
+  this.bindFileDrop(host.querySelector('.ll-conversation'),()=>canSend||queueable,paths=>{
    this.droppedFiles.set(peer.userId,mergeSelection([...paths,...staged]));this.render(peer,host);
   });
-  host.querySelectorAll('[data-open],[data-folder]').forEach(button=>button.onclick=async()=>{
-   try{const result=await window.orbitAPI.invoke('locallink-open-transfer',{id:button.dataset.open||button.dataset.folder,folder:!!button.dataset.folder});if(!result.ok)throw new Error(result.error);}
+  this.bindFileActions(host,recordsById);
+  host.querySelectorAll('[data-open],[data-folder],[data-root]').forEach(button=>button.onclick=async()=>{
+   try{const result=await window.orbitAPI.invoke('locallink-open-transfer',{id:button.dataset.open||button.dataset.folder||button.dataset.root,root:!!button.dataset.root,folder:!!button.dataset.folder});if(!result.ok)throw new Error(result.error);}
    catch(error){this.setFeedback(peer.userId,error.message);}
   });
  }
 };
+document.addEventListener('visibilitychange',()=>{
+ const panel=window.LocalSendPanel;
+ if(document.hidden||!panel.hiddenPeer)return;
+ const id=panel.hiddenPeer;panel.hiddenPeer=null;
+ const state=window.store.getState(),peer=state.friends.find(p=>p.userId===id);
+ if(peer&&state.activeChatId===id&&window.ChatPanel.container?.querySelector('.ll-conversation'))panel.render(peer,window.ChatPanel.container);
+});
+window.orbitAPI.on('locallink-file-error',message=>window.Toast?.show('LocalLink',message,'error'));
 window.orbitAPI.on('locallink-transfer-result',record=>{
  const state=window.store.getState();
- if(state.activeChatId===record.peerId){
+ if(state.activeChatId===record.peerId&&!window.LocalSendPanel.deferHidden(record.peerId)){
   const panel=window.LocalSendPanel,host=window.ChatPanel.container;
-  const card=[...host.querySelectorAll('[data-transfer-id]')].find(el=>el.dataset.transferId===record.id);
+  const card=host.querySelector('[data-transfer-id="'+CSS.escape(record.id)+'"]');
   if(card?.dataset.status===record.status&&['transferring','receiving'].includes(record.status)&&card.querySelector('progress')){
    card.querySelector('progress').value=Math.min(record.bytes||0,record.size);
    card.querySelector('.ll-progress-metrics').textContent=panel.progressMetrics(record);
@@ -694,9 +1049,9 @@ window.orbitAPI.on('locallink-batch-progress',batch=>{
  if(batch.finished===batch.total)panel.batches.delete(batch.id);
  else panel.batches.set(batch.id,batch);
  if(panel.batches.size>128){
-  for(const [id,item] of panel.batches)if(item.finished===item.total){panel.batches.delete(id);panel.expandedBatches.delete(id);break;}
+  panel.batches.delete(panel.batches.keys().next().value);
  }
- if(state.activeChatId===batch.peerId){
+ if(state.activeChatId===batch.peerId&&!panel.deferHidden(batch.peerId)){
   const peer=state.friends.find(p=>p.userId===batch.peerId);
   if(peer && !panel.updateCollapsedBatch(window.ChatPanel.container,batch))panel.render(peer,window.ChatPanel.container);
  }

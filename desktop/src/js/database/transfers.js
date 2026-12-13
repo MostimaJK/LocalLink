@@ -5,10 +5,12 @@ class TransferStore {
  constructor(db) {
   this.db=db;
   this.pending=new Map();
+  this.pages=new Map();
   db.exec(`CREATE TABLE IF NOT EXISTS locallink_transfers (
    id TEXT PRIMARY KEY, peerId TEXT NOT NULL, startedAt INTEGER NOT NULL,
    name TEXT NOT NULL, status TEXT NOT NULL, direction TEXT NOT NULL, payload TEXT NOT NULL
-  ); CREATE INDEX IF NOT EXISTS ll_transfers_peer_time ON locallink_transfers(peerId,startedAt,id);
+  ); CREATE INDEX IF NOT EXISTS ll_transfers_time ON locallink_transfers(startedAt,id);
+  CREATE INDEX IF NOT EXISTS ll_transfers_peer_time ON locallink_transfers(peerId,startedAt,id);
   CREATE INDEX IF NOT EXISTS ll_transfer_receipt ON locallink_transfers(peerId,json_extract(payload,'$.receiptId')) WHERE status='received';
    CREATE INDEX IF NOT EXISTS ll_transfers_batch ON locallink_transfers(json_extract(payload,'$.batchId'),status);
    CREATE INDEX IF NOT EXISTS ll_transfers_path_tail ON locallink_transfers(lower(substr(json_extract(payload,'$.path'),-12)));
@@ -50,8 +52,16 @@ class TransferStore {
   const row=this.db.prepare("SELECT payload FROM locallink_transfers WHERE peerId=? AND status='received' AND json_extract(payload,'$.receiptId')=? ORDER BY startedAt DESC LIMIT 1").get(peerId,id);
   return row?JSON.parse(row.payload):null;
  }
+ folderSummary(id,root){
+  this.folderStats??=this.db.prepare(`SELECT count(*) AS total,
+   coalesce(sum(json_extract(payload,'$.size')),0) AS bytes,
+   count(*) FILTER (WHERE status IN ('delivered','received')) AS ready,
+   max(CASE WHEN status IN ('received','delivered') AND json_extract(payload,'$.path') IS NOT NULL THEN id END) AS file
+   FROM locallink_transfers WHERE json_extract(payload,'$.batchId')=? AND substr(name,1,instr(name,'/'))=?`);
+  return this.folderStats.get(id,root+'/');
+ }
  batchSummary(id){
-  return this.db.prepare(`SELECT count(*) AS total,count(*) FILTER (WHERE status IN ('received','delivered','failed','cancelled')) AS finished,
+  return this.db.prepare(`SELECT count(*) AS total,count(*) FILTER (WHERE status IN ('received','delivered','failed','cancelled','paused')) AS finished, count(*) FILTER (WHERE status='paused') AS paused,
     count(*) FILTER (WHERE status='failed') AS failed,count(*) FILTER (WHERE status='cancelled') AS cancelled
     FROM locallink_transfers WHERE json_extract(payload,'$.batchId')=?`).get(id);
  }
@@ -66,7 +76,7 @@ class TransferStore {
      (expected!==undefined&&(!Number.isSafeInteger(expected?.total)||!Number.isSafeInteger(expected?.incoming)||
        !Number.isSafeInteger(expected?.outgoing)||expected.total<=0||expected.incoming<0||expected.outgoing<0)))
    throw Error('Invalid history selection');
-  const where="peerId=? AND status IN ('delivered','received','failed','cancelled')"+(from===null?'':' AND startedAt>=? AND startedAt<?');
+  const where="peerId=? AND status IN ('delivered','received','failed','cancelled','paused')"+(from===null?'':' AND startedAt>=? AND startedAt<?');
   const args=from===null?[peerId]:[peerId,from,to];
   const count=()=>this.db.prepare(`SELECT count(*) AS total,
    count(*) FILTER (WHERE direction='incoming') AS incoming,
@@ -98,7 +108,13 @@ class TransferStore {
   if(kind==='archive')where.push("(lower(name) GLOB '*.zip' OR lower(name) GLOB '*.7z' OR lower(name) GLOB '*.rar')");
   let sql='SELECT payload FROM locallink_transfers'+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY startedAt DESC,id DESC';
   if(!all){sql+=' LIMIT ? OFFSET ?';params.push(Math.max(1,Math.min(Number(limit)||200,1000)),Math.max(0,Number(offset)||0));}
-  return this.db.prepare(sql).all(...params).map(r=>JSON.parse(r.payload));
+  let stmt=this.pages.get(sql);
+  if(!stmt){
+   stmt=this.db.prepare(sql);
+   if(this.pages.size>=24)this.pages.delete(this.pages.keys().next().value);
+   this.pages.set(sql,stmt);
+  }
+  return stmt.all(...params).map(r=>JSON.parse(r.payload));
  }
  replace(rows){this.flush();this.db.transaction(()=>{this.db.exec('DELETE FROM locallink_transfers');rows.forEach(r=>this.save(r));})();}
  interrupt(){this.flush();for(const row of this.list({all:true,statuses:['queued','preparing','awaiting','transferring','confirming','receiving','verifying']}))this.save({...row,status:'failed',error:'Transfer interrupted',time:Date.now()});}

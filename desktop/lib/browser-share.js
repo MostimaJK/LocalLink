@@ -8,7 +8,7 @@ const path = require('node:path');
 const { randomBytes, randomUUID, randomInt, X509Certificate } = require('node:crypto');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
-const { safeName } = require('../src/js/network/localsend');
+const { validRelative,destinationParent } = require('../src/js/network/localsend');
 const { publishFile } = require('../src/js/network/receive-file');
 
 const {thumbnail}=require('./share-thumbnail');
@@ -20,7 +20,7 @@ function fail(status) { throw Object.assign(new Error(), { status }); }
 function usesTLS() {
   return ['LOCALLINK_SHARE_HOST','LOCALLINK_SHARE_CERT','LOCALLINK_SHARE_KEY'].some(key=>!!process.env[key]);
 }
-async function startShare({ address, receiveDir, record, accept, receiptMinutes, memberGraceMs=90000, staging, canShare=()=>true, previewPath, allowHttp = false, multiple = true, onChanged, onPaired, onStopped }) {
+async function shareSecurity(address,allowHttp,lifetime){
   let tls, hostname = address;
   if (usesTLS()) {
     hostname = process.env.LOCALLINK_SHARE_HOST;
@@ -30,6 +30,10 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
     if (!(isIP(hostname) ? cert.checkIP(hostname) : cert.checkHost(hostname)) ||
         Date.now() < Date.parse(cert.validFrom) || Date.now()+lifetime >= Date.parse(cert.validTo)) throw new Error('Invalid sharing certificate');
   } else if (!allowHttp) throw new Error('HTTP sharing requires confirmation');
+  return {tls,hostname};
+}
+async function startShare({ address, receiveDir, record, accept, receiptMinutes, memberGraceMs=90000, staging, canShare=()=>true, previewPath, allowHttp = false, multiple = true, onChanged, onPaired, onStopped }) {
+  const {tls,hostname}=await shareSecurity(address,allowHttp,lifetime);
   const prefix = '/' + randomBytes(24).toString('hex') + '/';
   const code = String(randomInt(1000000)).padStart(6,'0');
   const clients = new Map();let nextNumber=1;
@@ -49,7 +53,7 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     const task=route(req, res).catch(error => {
       if (res.headersSent || res.destroyed) return res.destroy();
       res.writeHead(error.status || 500, { Connection: 'close' }).end();
@@ -111,9 +115,22 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
     if (closed || (!clients.size && Date.now() >= expires) || req.headers.host !== host || !req.url.startsWith(prefix)) fail(404);
     const action = req.url.slice(prefix.length);
     if (req.method === 'GET') {
+      if(action==='phone.css'){
+        res.writeHead(200,{'Content-Type':'text/css; charset=utf-8'}).end(await fs.readFile(path.join(web,'phone.css')));
+        return;
+      }
       if (action === '' || action === 'page.js') {
         const script = action === 'page.js';
-        const data = await fs.readFile(path.join(web, script ? 'page.js' : 'index.html'));
+        let data;
+        if (script) {
+          data = await fs.readFile(path.join(web, 'page.js'));
+        } else {
+          // Keep the QR landing page styled even if a separate stylesheet request fails.
+          const [html, css] = await Promise.all(['index.html', 'phone.css'].map(
+            file => fs.readFile(path.join(web, file), 'utf8')
+          ));
+          data = html.replace('<link rel="stylesheet" href="phone.css">', () => `<style>${css}</style>`);
+        }
         res.writeHead(200, { 'Content-Type': script ? 'application/javascript' : 'text/html; charset=utf-8' }).end(data);
         return;
       }
@@ -183,7 +200,7 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
         client.downloading=(client.downloading||0)+1;
         const stat = await handle.stat();
         if (!stat.isFile() || ['dev','ino','size','mtimeMs'].some(key => stat[key] !== file.stat[key])) fail(410);
-        const name = relayed ? relayed.name : path.basename(file.path);
+        const name = relayed ? path.posix.basename(relayed.name) : path.basename(file.path);
         res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': stat.size,
           'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)) });
         if (stat.size) await pipeline(handle.createReadStream({end:stat.size-1}), res);
@@ -212,7 +229,7 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
         if (!Array.isArray(batch) || !batch.length || batch.length > 100-count) fail(413);
         let total = 0;
         for (const file of batch) {
-          if (!safeName(file?.name) || !Number.isSafeInteger(file.size) || file.size < 0) fail(400);
+          if (!validRelative(file?.name) || !Number.isSafeInteger(file.size) || file.size < 0) fail(400);
           file.preview=thumbnail(file.pixels);
           delete file.pixels;
           total += file.size;
@@ -242,7 +259,7 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
     let name;
     try { name = decodeURIComponent(req.headers['x-file-name'] || ''); } catch { fail(400); }
     const size = Number(req.headers['x-file-size']);
-    if (!safeName(name) || !Number.isSafeInteger(size) || size < 0) fail(400);
+    if (!validRelative(name) || !Number.isSafeInteger(size) || size < 0) fail(400);
     if (size > remaining || count >= 100) fail(413);
     const token = req.headers['x-upload-token'];
     const file = approved.get(token);
@@ -272,7 +289,7 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
         await room.ready(file.relay,partial);
         partial=null;
       } else {
-        const dest = await publishFile(partial, dir, name,{consume:true});
+        const dest = await publishFile(partial, await destinationParent(dir,name), path.posix.basename(name),{consume:true});
         room.received({id:randomUUID(),name,size,sender:client.number,time:Date.now(),host:true,saved:true,ready:true});
         record({ peerId, roomId:room.id, sender:client.number, id: randomUUID(), name, path: dest, size, bytes, direction: 'incoming',
         status: 'received', startedAt: Date.now() });
@@ -292,4 +309,4 @@ async function startShare({ address, receiveDir, record, accept, receiptMinutes,
     snapshot() { return {address, multiple, roomId:room.id, members:members().map(({number,platform})=>({number,platform})), messages:room.messages, sharedFiles:room.summary(), paired:clients.size > 0, pairedCount:clients.size, files:list(), url:canInvite()?origin+prefix:null, code:canInvite()?code:null, expires}; }
   };
 }
-module.exports = { startShare, usesTLS };
+module.exports = { startShare, usesTLS, shareSecurity };

@@ -14,7 +14,11 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.2.5', 'Latest', [
+        versionBlock('1.3.0', 'Latest', [
+          ['Transfers', ['Resume interrupted transfers, queue files for offline devices and verify compatible desktop transfers with BLAKE3.']],
+          ['Devices', ['Reorder favorites, share temporary file links and pair mobile browsers using a QR code.']]
+        ]) +
+        versionBlock('1.2.5', '', [
           ['Transfers', ['Faster attachment encoding and fewer progress updates. Windows x64 uses native file checksums for peers that require them before sending.']]
         ]) +
         versionBlock('1.2.3', '', [

@@ -11,7 +11,7 @@ test('cancel and PIN retry work from the conversation without losing a draft',as
   await page.evaluate(async address=>{const r=await window.orbitAPI.invoke('locallink-discover',address);window.store.setState({activeChatId:r.peer.id});},'127.0.0.1:'+receiver.port);
   const file=path.join(dir,'cancel-and-retry.txt');fs.writeFileSync(file,'original');
   await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},file);
-  await page.locator('#ll-message-input').fill('保留我的草稿');await page.locator('#localsend-send').click();
+  await page.locator('#ll-message-input').fill('保留我的草稿');await page.locator('#localsend-send').click();await page.locator('.ll-draft-confirm').click();
   await expect(page.locator('[data-status="awaiting"]')).toHaveCount(1);
   await page.locator('[data-cancel]').click();accept?.(false);
   await expect(page.locator('[data-status="cancelled"]')).toHaveCount(1);
@@ -43,23 +43,23 @@ test('cancel and PIN retry work from the conversation without losing a draft',as
   });
   const pending=page.locator('.ll-draft-row');
   await drop();
-  await expect(pending.locator('li')).toHaveText(path.basename(video));
+  await expect(pending.locator('li div span')).toHaveText(path.basename(video));
   await pending.getByRole('button',{name:'取消待傳送'}).click();
   await expect(pending).toHaveCount(0);
   await expect(page.locator('#ll-message-input')).toBeFocused();
   await drop();
   const confirm=pending.getByRole('button',{name:'傳送',exact:true});
   const discard=pending.getByRole('button',{name:'取消待傳送'});
-  await expect(confirm).toHaveText('傳送');
+  await expect(confirm).toHaveAccessibleName('傳送');
   await expect(confirm.locator('svg')).toHaveAttribute('data-lucide','send');
   await expect(discard.locator('svg')).toHaveAttribute('data-lucide','x');
-  await expect(discard).toHaveCSS('width','32px');
+  await expect(discard).toHaveCSS('width','28px');
   await expect(discard).toHaveCSS('border-radius','50%');
-  await expect(confirm).toHaveCSS('height','32px');
+  await expect(confirm).toHaveCSS('height','38px');
   await expect.poll(()=>pending.evaluate(el=>{
    const cancel=el.querySelector('.ll-draft-cancel').getBoundingClientRect();
    const bubble=el.querySelector('.ll-draft-bubble').getBoundingClientRect();
-   return cancel.right<bubble.left;
+   return cancel.left>=bubble.left&&cancel.right<=bubble.right;
   })).toBe(true);
   await page.mouse.move(0,0);
   // A peer refresh can replace the pending row while Playwright waits for fonts.

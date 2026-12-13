@@ -86,11 +86,14 @@
     general.append(actions);
   }
   async function device(section,peer){
+    const type=peer.deviceType||window.LocalLinkDevices.get(peer).detectedType;
+    if(type && !['desktop','laptop'].includes(type))return;
     const marker=node('div');marker.dataset.clipboardSlot='';
     const anchor=section.closest('dialog')?.querySelector('#device-error');
     if(anchor){anchor.before(marker);}else{section.querySelector('[role=status]').before(marker);}
     const prefs=await call('state');if(!marker.isConnected)return;
     marker.dataset.clipboardPeer=peer.userId;
+    marker.append(node('small',t('仅同步两台电脑之间的纯文本和 PNG，每条最多 8 MiB。文件和文件夹请手动发送。','Plain text and PNG only, up to 8 MiB between two desktops. Send files and folders manually.','僅同步兩台電腦間的純文字和 PNG，每筆最多 8 MiB。檔案和資料夾請手動傳送。')));
     marker.append(toggle(t('共享剪贴板','Share clipboard','共享剪貼簿'),prefs.peer===peer.userId,async on=>{
       await call('peer',on?peer.userId:'');
       if(on)document.querySelectorAll('[data-clipboard-peer]').forEach(el=>{if(el.dataset.clipboardPeer!==peer.userId)el.querySelector('input').checked=false;});

@@ -182,7 +182,7 @@ function startNetworkMonitor() {
       if (discoveryInstance) {
         var oldIdentity = currentIdentity;
         discoveryInstance.stop();
-        discoveryInstance = new Discovery(() => currentIdentity, (peer) => {
+        discoveryInstance = createDiscovery(() => currentIdentity, (peer) => {
           // Re-register the same callback
           dlog('[AutoConnect] Peer discovered:', peer.username, peer.userId, 'at IP', peer.ip);
           if (mainWindow) mainWindow.webContents.send('peer-found', peer);
@@ -214,10 +214,11 @@ function startNetworkMonitor() {
 }
 
 const Store = require('electron-store');
-const Discovery = require('./src/js/network/discovery');
-const SocketManager = require('./src/js/network/socket');
-const TransferManager = require('./src/js/network/transfer');
-const Protocol = require('./src/js/network/protocol');
+// Defer legacy transport modules until that transport is selected.
+function createDiscovery(...args){
+  const Discovery=require('./src/js/network/discovery');
+  return new Discovery(...args);
+}
 const OrbitDatabase = require('./src/js/database/database');
 
 const persistentStore = new Store();
@@ -244,9 +245,12 @@ let localSendStarting = null;
 let localSendError = null;
 let mainWindow = null;
 let browserShare = null;
+const temporaryLinks=new Map();
 let shareGeneration = 0;
 const shareCleanups=new Set();
 function stopBrowserShare() {
+  for(const link of temporaryLinks.values())link.stop();
+  temporaryLinks.clear();
   shareGeneration++;
   const cleanup=browserShare?.stop();
   browserShare = null;
@@ -1642,6 +1646,9 @@ app.whenReady().then(async () => {
 
   function setupNetworkInstances() {
     if (socketInstance) return;
+    const SocketManager=require('./src/js/network/socket');
+    const TransferManager=require('./src/js/network/transfer');
+    const Protocol=require('./src/js/network/protocol');
     socketInstance = new SocketManager(() => currentIdentity);
     transferInstance = new TransferManager(socketInstance, { tempDir: tempDirPath, db: globalDb });
 
@@ -1742,16 +1749,17 @@ app.whenReady().then(async () => {
             batch={id:record.batchId,peerId:record.peerId,total:record.batchCount,finished:0,failed:0,cancelled:0};
             batches.set(record.batchId,batch);
           }
-          if(['delivered','received','failed','cancelled'].includes(record.status)){
+          if(['delivered','received','failed','cancelled','paused'].includes(record.status)){
             batch.finished++;
             if(record.status==='failed')batch.failed++;
             if(record.status==='cancelled')batch.cancelled++;
+            if(record.status==='paused')batch.paused=(batch.paused||0)+1;
             if(record.status==='received')batch.firstPath??=record.path;
           }
           const notify=()=>{
             batch.timer=null;
             const {id,peerId,total,finished,failed,cancelled}=batch;
-            emit('locallink-batch-progress',{id,peerId,total,finished,failed,cancelled});
+            emit('locallink-batch-progress',{id,peerId,total,finished,failed,cancelled,paused:batch.paused||0});
           };
           if(batch.finished===batch.total){
             clearTimeout(batch.timer);notify();batches.delete(batch.id);reveal(batch.firstPath);
@@ -1782,7 +1790,7 @@ app.whenReady().then(async () => {
             const limit=globalDb.getSetting('locallink.largeTransferGB',globalDb.getSetting('locallink.largeTransferGiB',10));
             const threshold=Number.isFinite(limit)&&limit>0?limit:10;
             const large=offer.total>threshold*1e9;
-            if(!(offer.total>offer.freeBytes) && !large && trusted?.paired===true&&trusted.autoReceive===true)return true;
+            if(!((offer.requiredBytes??offer.total)>offer.freeBytes) && !large && trusted?.paired===true&&trusted.autoReceive===true)return true;
             const answer = await requestReceipt({...offer,largeThreshold:large?threshold:null}, response, !large && trusted?.paired === true);
             if (answer.remember && globalDb.getSetting('locallink.trust.'+offer.authenticatedPeerId, {}).paired === true)
               saveDeviceTrust(offer.authenticatedPeerId, {...trusted, autoReceive:true});
@@ -1805,7 +1813,7 @@ app.whenReady().then(async () => {
     }
 
     if (!discoveryInstance) {
-      discoveryInstance = new Discovery(() => currentIdentity, (peer) => {
+      discoveryInstance = createDiscovery(() => currentIdentity, (peer) => {
         dlog('[AutoConnect] Peer discovered:', peer.username, peer.userId, 'at IP', peer.ip);
         mainWindow.webContents.send('peer-found', peer);
         if (socketInstance && peer.userId && peer.ip) {
@@ -1902,7 +1910,7 @@ app.whenReady().then(async () => {
       response.once('close', dismiss);
       contents.once('render-process-gone', dismiss);
       contents.once('destroyed', dismiss);
-      contents.send('locallink-receipt', {id, freeBytes:offer.freeBytes, largeThreshold:offer.largeThreshold, peerId:offer.peerId, alias:offer.alias, files:offer.files, total:offer.total, mayRemember, ip:offer.ip});
+      contents.send('locallink-receipt', {id, freeBytes:offer.freeBytes, requiredBytes:offer.requiredBytes, largeThreshold:offer.largeThreshold, peerId:offer.peerId, alias:offer.alias, files:offer.files, total:offer.total, mayRemember, ip:offer.ip});
     });
   }
   ipcMain.handle('locallink-decide-receipt', (event, decision) => {
@@ -1913,6 +1921,23 @@ app.whenReady().then(async () => {
     (entries || []).filter(a => a.family === 'IPv4' && !a.internal)
       .map(a => ({address:a.address, name, virtual:VIRTUAL_IFACE_RE.test(name)})))
     .sort((a,b) => Number(a.virtual)-Number(b.virtual));
+  ipcMain.handle('ll-temp-link',async(event,request)=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw Error('Invalid window');
+    const {id,action,address}=request;
+    const existing=temporaryLinks.get(id);
+    if(action==='stop'){existing?.stop();return {};}
+    if(action==='state')return {addresses:shareAddresses(),tls:require('./lib/browser-share').usesTLS(),link:existing?.state()};
+    if(action!=='create'||!shareAddresses().some(row=>row.address===address)||temporaryLinks.size>=10||updatePreparing)throw Error('Link unavailable');
+    const generation=shareGeneration;
+    const file=completedFile(id).path;
+    const link=await require('./lib/temp-link.cjs')({...request,file,changed(){
+      if(!link.state()&&temporaryLinks.get(id)===link)temporaryLinks.delete(id);
+    }});
+    if(generation!==shareGeneration||event.sender.isDestroyed()){link.stop();return {};}
+    temporaryLinks.get(id)?.stop();
+    temporaryLinks.set(id,link);
+    return {link:link.state()};
+  });
   ipcMain.handle('locallink-web-share', async (event, request) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return {ok:false};
     if (request.action === 'state') return {ok:true, addresses:shareAddresses(), tls:require('./lib/browser-share').usesTLS(), session:browserShare && !browserShare.closed ? browserShare.snapshot() : null};
@@ -1991,12 +2016,12 @@ app.whenReady().then(async () => {
   ipcMain.handle('locallink-cancel-preparation', (_, peerId) => {
     folderPreparations.get(peerId)?.abort();
   });
-  const sendPaths=async(peerId,paths,pin,text,onRegistered)=>{
+  const sendPaths=async(peerId,paths,pin,text,onRegistered,queueMode)=>{
     if(updatePreparing)return {ok:false,error:'Update in progress'};
     if(!localSendInstance)return {ok:false,error:llText('傳輸服務尚未啟動','传输服务尚未启动','Transport is not running')};
     const peer=localSendInstance.peers.get(peerId);
-    if(!peer || (Date.now()-peer.seen>45000&&!localSendInstance.manualEndpoints.has(peerId)))return {ok:false,error:llText('找不到此裝置','找不到此设备','Device is not nearby')};
-    if(peer.protocol!=='https'){
+    if(queueMode!=='add'&&(!peer || (Date.now()-peer.seen>45000&&!localSendInstance.manualEndpoints.has(peerId))))return {ok:false,error:llText('找不到此裝置','找不到此设备','Device is not nearby')};
+    if(queueMode!=='add'&&peer.protocol!=='https'){
       const choice=await dialog.showMessageBox(mainWindow,{type:'warning',message:llText('此裝置使用未加密 HTTP','此设备使用未加密 HTTP','This device uses unencrypted HTTP'),buttons:[llText('取消','取消','Cancel'),llText('繼續','继续','Continue')],defaultId:0,cancelId:0});
       if(choice.response!==1)return {cancelled:true};
     }
@@ -2054,6 +2079,10 @@ app.whenReady().then(async () => {
       controller.signal.throwIfAborted();
       if (lastPhase) notify({phase:'done'});
       if(!sources.size&&emptyFolders.length)throw Error('Only empty folders selected');
+      if(queueMode==='add'){
+        await offline.add(peerId,[...sources.values()],names);
+        return {ok:true,queued:true,emptyFolders};
+      }
       const cacheRoot=path.join(app.getPath('userData'),'locallink-outbox');
       for(const file of sources.values()){
         if(path.basename(path.dirname(file)).toLowerCase()!==path.basename(cacheRoot))continue;
@@ -2061,7 +2090,7 @@ app.whenReady().then(async () => {
         if(cleaningOutbox.has(real))throw Error('Cache cleanup in progress');
         sendingOutbox.set(real,(sendingOutbox.get(real)||0)+1);heldCachePaths.push(real);
       }
-      const records = await localSendInstance.sendBatch(peerId,[...sources.values()],{pin,text,names,retryMap,onRegistered:file=>{
+      const records = await localSendInstance.sendBatch(peerId,[...sources.values()],{pin,text,names,retryMap,expected:queueMode==='dispatch'?new Map(paths.map(f=>[f.path,f.identity])):null,onRegistered:file=>{
         onRegistered?.(file);
       }});
       return {ok:true,records,emptyFolders,remaining:records.filter(r=>r.status!=='delivered').map(r=>({path:r.path,name:r.name,retryId:r.id}))};
@@ -2079,6 +2108,25 @@ app.whenReady().then(async () => {
 
     }
   };
+  const offline=require('./lib/offline-queue.cjs')(globalDb,id=>{
+    const s=localSendInstance,p=s?.peers.get(id);
+    return !updatePreparing&&p?.protocol==='https'&&Date.now()-p.seen<45000&&!folderPreparations.has(id)&&![...s.outgoing.values()].some(b=>b.peerId===id);
+  },job=>sendPaths(job.peerId,job.files,null,null,null,'dispatch'),()=>{
+    if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('ll-queue-change');
+  });
+  setInterval(()=>offline.tick(),3000).unref();
+  ipcMain.on('ll-queue-list',event=>{event.returnValue={jobs:offline.list(),limit:offline.limit()};});
+  ipcMain.handle('ll-queue',async(event,{id,action,peerId,paths})=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw Error('Invalid window');
+    if(action==='add')return sendPaths(peerId,paths,null,null,null,'add');
+    if(action==='hold'){
+      const tasks=localSendInstance?.pauseBatch(id);
+      if(!tasks)return {ok:false,error:'Transfer no longer active'};
+      offline.hold(tasks);
+      return {ok:true};
+    }
+    return {ok:offline.control(id,action)};
+  });
   ipcMain.handle('locallink-manage-trust',async(event,peerId)=>{
     const key='locallink.trust.'+peerId,trust=globalDb.getSetting(key,{});
     const peer=localSendInstance?.peers.get(peerId)||(trust.paired?{alias:trust.alias,fingerprint:peerId.replace('localsend:','')}:null);
@@ -2094,7 +2142,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('locallink-send-selected', async(event,peerId)=>{
     const pick=await dialog.showOpenDialog(mainWindow,{properties:['openFile','multiSelections']});
-    return pick.canceled?{cancelled:true}:sendPaths(peerId,pick.filePaths);
+    return pick.canceled?{cancelled:true}:{ok:true,selection:pick.filePaths};
   });
   ipcMain.handle('locallink-send-paths',async(event,{peerId,paths,pin})=>sendPaths(peerId,paths,pin));
   ipcMain.handle('locallink-retry-transfer',async(event,{id,pin})=>{
@@ -2105,7 +2153,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('locallink-send-folder',async(event,peerId)=>{
     const pick=await dialog.showOpenDialog(mainWindow,{properties:['openDirectory']});if(pick.canceled)return {cancelled:true};
-    return sendPaths(peerId,pick.filePaths);
+    return {ok:true,selection:pick.filePaths};
   });
   const cleaningOutbox=new Set();
   async function outboxEntry(root,name){
@@ -2264,7 +2312,10 @@ app.whenReady().then(async () => {
     }catch{return null;}
   });
   ipcMain.handle('locallink-cancel-transfer',async(event,id)=>({ok:localSendInstance?.cancelTask(id)||false}));
-  ipcMain.on('locallink-active-count',event=>{event.returnValue=globalDb.transfers.activeCount();});
+  ipcMain.on('locallink-active-count',event=>{event.returnValue=globalDb.transfers.activeCount()+offline.count();});
+  ipcMain.on('locallink-folder-summary',(event,{batchId,root})=>{
+    event.returnValue=globalDb.transfers.folderSummary(batchId,root);
+  });
   ipcMain.on('locallink-batch-summary',(event,id)=>{event.returnValue=globalDb.transfers.batchSummary(id);});
   ipcMain.on('locallink-list-transfers',(event,query)=>{event.returnValue=globalDb.transfers.list(query||{}).map(row=>({...row,hasSendCache:row.direction==='outgoing'&&inOutbox(row)}));});
   ipcMain.handle('locallink-discover',async(event,address)=>{
@@ -2381,9 +2432,44 @@ app.whenReady().then(async () => {
     }catch(error){return {ok:false,error:error.message};}
   });
   ipcMain.handle('locallink-open-directory',async()=>{try{fs.mkdirSync(receiveDir(),{recursive:true});const error=await shell.openPath(receiveDir());return {ok:!error,error};}catch(error){return {ok:false,error:error.message};}});
+  ipcMain.handle('locallink-selection-summary',async(event,paths)=>{
+    try{return await require('./lib/selection-summary.cjs')(paths);}
+    catch(error){return {error:error.message};}
+  });
+  function completedFile(id){
+    const row=globalDb.transfers.get(id);
+    if(!row?.path||row.kind==='text'||!['received','delivered'].includes(row.status))throw Error('File is no longer available');
+    const stat=fs.lstatSync(row.path);
+    if(!stat.isFile()||(row.diskIdentity&&diskIdentity(row.path,true)!==row.diskIdentity))throw Error('File changed');
+    return row;
+  }
+  ipcMain.on('locallink-drag-file',(event,id)=>{
+    if(event.sender!==mainWindow?.webContents)return;
+    try{
+      const row=completedFile(id);
+      event.sender.startDrag({file:row.path,icon:nativeImage.createFromPath(iconPath).resize({width:32,height:32})});
+    }catch(error){event.sender.send('locallink-file-error',error.message);}
+  });
+  ipcMain.handle('locallink-forward-file',async(event,{id,peerId})=>{
+    try{return await sendPaths(peerId,[completedFile(id).path]);}
+    catch(error){return {ok:false,error:error.message};}
+  });
   ipcMain.handle('locallink-open-transfer',async(event,request)=>{
     const record=globalDb.transfers.get(request.id);
     if(!record?.path||!fs.existsSync(record.path))return {ok:false,error:'File is no longer available'};
+    if(request.root){
+      try{
+        const parts=completedFile(request.id).name.split('/');
+        if(parts.length<2)throw Error('Invalid folder');
+        let folder=path.dirname(record.path);
+        for(let i=parts.length-2;i>=0;i--){
+          if(path.basename(folder)!==parts[i])throw Error('Folder changed');
+          if(i)folder=path.dirname(folder);
+        }
+        const error=await shell.openPath(folder);
+        return {ok:!error,error};
+      }catch(error){return {ok:false,error:error.message};}
+    }
     if(request.folder)shell.showItemInFolder(record.path);else {const error=await shell.openPath(record.path);if(error)return {ok:false,error};}
     return {ok:true};
   });

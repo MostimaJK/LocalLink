@@ -29,8 +29,15 @@ test('desktop preview typography, search and transfer cards',async()=>{
   await expect(page.locator('#middle-sidebar-container .search-input')).toHaveAttribute('placeholder','Search devices or files');
   expect(await page.locator('.ll-chat-header').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
   await page.evaluate(()=>window.I18n.set('zh-Hans'));
+  const deviceSearch=page.locator('#middle-sidebar-container .search-input');
+  await deviceSearch.focus();
+  await expect(deviceSearch).toHaveCSS('box-shadow','none');
+  await expect(page.locator('#middle-sidebar-container .search-input-wrapper').first()).toHaveCSS('box-shadow','none');
+  await page.locator('#ll-message-input').focus();
   await page.keyboard.press('Control+f');
   await expect(page.locator('#ll-search-files')).toBeFocused();
+  await expect(page.locator('#ll-find-bar')).toHaveCSS('box-shadow','none');
+  await expect(page.locator('#ll-search-files')).toHaveCSS('box-shadow','none');
   await page.locator('#ll-search-files').fill('.');
   await page.keyboard.press('Enter');
   await expect(page.locator('.ll-find-hit')).toHaveCount(1);
@@ -49,7 +56,7 @@ test('desktop preview typography, search and transfer cards',async()=>{
     dataTransfer.items.add(document.querySelector('#preview-file').files[0]);
     document.querySelector('.ll-device-row').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));
   });
-  await expect(page.locator('.ll-draft-row li')).toHaveText('package.json');
+  await expect(page.locator('.ll-draft-row li div span')).toHaveText('package.json');
   await page.locator('.ll-draft-cancel').click();
   await expect(page.locator('.ll-draft-row')).toHaveCount(0);
   await page.evaluate(()=>window.SettingsModal.open('general'));

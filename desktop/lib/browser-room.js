@@ -4,6 +4,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
+const {destinationParent}=require('../src/js/network/localsend');
 const { publishFile } = require('../src/js/network/receive-file');
 
 class BrowserRoom {
@@ -118,7 +119,7 @@ class BrowserRoom {
     f.saving = (async()=>{
       const dir=this.receiveDir();
       await fs.mkdir(dir,{recursive:true});
-      const dest=f.savedPath??=await publishFile(f.path,dir,f.name,{staging:this.staging});
+      const dest=f.savedPath??=await publishFile(f.path,await destinationParent(dir,f.name),path.posix.basename(f.name),{staging:this.staging});
       this.record({id:f.id,peerId:'web:browser',sender:f.sender,roomId:this.id,name:f.name,size:f.size,bytes:f.size,path:dest,direction:'incoming',status:'received',startedAt:f.time||Date.now()});
       f.saved=true;f.saveFailed=false;
       return true;

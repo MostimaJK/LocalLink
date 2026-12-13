@@ -5,6 +5,38 @@ use std::sync::{
     Arc,
 };
 
+/// Reject Explorer file copies before Electron materializes any alternate formats.
+#[cfg(windows)]
+#[napi]
+pub fn clipboard_has_files() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn IsClipboardFormatAvailable(format: u32) -> i32;
+    }
+    const CF_HDROP: u32 = 15;
+    // SAFETY: this read-only Win32 query takes a numeric format and no pointers.
+    unsafe { IsClipboardFormatAvailable(CF_HDROP) != 0 }
+}
+
+#[napi]
+pub struct BlakeDigest(blake3::Hasher);
+
+#[napi]
+impl BlakeDigest {
+    #[napi(factory)]
+    pub fn create() -> Self {
+        Self(blake3::Hasher::new())
+    }
+    #[napi]
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+    #[napi]
+    pub fn finish(&self) -> String {
+        self.0.finalize().to_hex().to_string()
+    }
+}
+
 #[napi]
 pub struct DigestJob(Arc<AtomicBool>);
 

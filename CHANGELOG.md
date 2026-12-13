@@ -1,5 +1,9 @@
 # LocalLink Changelog
 
+## v1.3.0 — Cross-device transfers
+
+Queue files for offline devices, resume interrupted uploads and reorder favorite devices. The transfer center adds batch controls. File actions include forwarding, checksums and expiring download links. Mobile browsers gain an updated QR pairing and sharing interface. See [release notes](docs/RELEASE-NOTES-1.3.0.md).
+
 ## v1.2.5 — Electron file transfer improvements
 
 Windows x64 builds include a Rust SHA-256 worker for pre-transfer checks. Streaming peers keep the existing HTTPS protocol. Attachment encoding and legacy chunk reads have been optimized. See [release notes](docs/RELEASE-NOTES-1.2.5.md).

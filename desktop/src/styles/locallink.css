@@ -217,7 +217,6 @@ html[data-theme="light"] :is(.ll-history-date,.ll-delete-history-dates) input { 
 
 .ll-center button:disabled { opacity:.45;cursor:default; }
 #ll-center-search:focus-visible { outline:none;box-shadow:none; }
-#ll-center-search:focus { background:color-mix(in srgb,var(--accent-primary) 5%,var(--bg-surface)); }
 .ll-center header .ll-file-actions { border:0;padding:0;margin:0; }
 
 /* A single devices tab repeats the rail selection without offering a choice. */
@@ -361,7 +360,7 @@ html[data-platform="darwin"] #titlebar .controls { display: none; }
 .ll-path-form {display:grid;gap:7px;margin:14px 0}.ll-path-form input{width:100%;box-sizing:border-box;padding:9px 12px;border:1px solid var(--border-subtle);border-radius:9px;background:var(--bg-base);color:var(--text-primary);font:inherit}.ll-path-form .ll-file-actions{margin:0;padding:0;border:0}
 
 /* File selection and preferences use the same trailing checkmark. */
-input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile-mute-input) {
+input:is([type="checkbox"],.ll-device-check):not(.ll-switch, .orbit-switch input, #profile-mute-input) {
   appearance: none;
   box-sizing: border-box;
   display: inline-grid;
@@ -379,11 +378,11 @@ input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile-mute-input)
   cursor: pointer;
   transition: background-color .15s, border-color .15s;
 }
-input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile-mute-input):checked {
+input:is([type="checkbox"],.ll-device-check):not(.ll-switch, .orbit-switch input, #profile-mute-input):checked {
   background: var(--accent-primary);
   border-color: var(--accent-primary);
 }
-input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile-mute-input):checked::after {
+input:is([type="checkbox"],.ll-device-check):not(.ll-switch, .orbit-switch input, #profile-mute-input):checked::after {
   content: '';
   width: 5px;
   height: 9px;
@@ -391,8 +390,8 @@ input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile-mute-input)
   border-width: 0 2px 2px 0;
   transform: translateY(-1px) rotate(45deg);
 }
-input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
-input[type="checkbox"]:disabled { opacity: .55; cursor: not-allowed; }
+input:is([type="checkbox"],.ll-device-check):focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+input:is([type="checkbox"],.ll-device-check):disabled { opacity: .55; cursor: not-allowed; }
 label:has(> input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile-mute-input)) {
   display: flex;
   align-items: center;
@@ -468,18 +467,6 @@ label:has(> input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile
   .ll-primary-button:enabled:active { scale: none; }
 }
 .ll-composer {position:relative;}
-.ll-draft-row {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;margin:0 0 8px auto;width:fit-content;max-width:100%;}
-.ll-draft-bubble {box-sizing:border-box;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 12px;min-width:0;border:1px solid var(--border-subtle);border-radius:16px 16px 5px 16px;background:var(--bg-surface);color:var(--text-primary);}
-.ll-draft-bubble .ll-file-icon {width:32px;height:34px;}
-.ll-draft-bubble .ll-file-icon svg,.ll-draft-row .ll-icon-button svg {width:18px;height:18px;}
-.ll-draft-details {font-size:13px;min-width:0;}
-.ll-draft-bubble ul {margin:3px 0 0;padding:0;list-style:none;max-height:18vh;overflow:auto;}
-.ll-draft-bubble li {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-secondary);}
-.ll-draft-row .ll-draft-cancel {width:32px;height:32px;border-radius:50%;background:var(--bg-surface);}
-.ll-draft-row .ll-draft-cancel:hover {background:var(--bg-hover);}
-.ll-draft-row .ll-draft-confirm {min-height:32px;padding:5px 10px;font-weight:600;}
-.ll-draft-row button:focus-visible {outline:2px solid var(--text-primary);outline-offset:2px;}
-.ll-draft-row button:disabled {opacity:.5;}
 .ll-composer .ll-jump-latest {position:absolute;z-index:2;bottom:calc(100% + 8px);right:24px;display:flex;align-items:center;justify-content:center;gap:6px;min-width:36px;height:36px;padding:0 9px;border-radius:999px;border:1px solid var(--border-subtle);background:var(--bg-surface);color:var(--text-primary);box-shadow:var(--shadow-md);}
 .ll-jump-latest svg {width:16px;height:16px;}
 .ll-composer .ll-jump-latest[hidden],.ll-jump-latest span[hidden] {display:none;}

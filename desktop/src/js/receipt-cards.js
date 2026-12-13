@@ -44,9 +44,10 @@
       window.lucide.createIcons({root:title});
       append(card,'small',t('本次傳輸超過','本次传输超过','This transfer exceeds')+' '+offer.largeThreshold+' GB'+t('，確認後才會開始接收。','，确认后才会开始接收。','. Confirm to start receiving.'));
     }
-    const insufficient=offer.total>offer.freeBytes;
+    const required=offer.requiredBytes??offer.total;
+    const insufficient=required>offer.freeBytes;
     if(Number.isFinite(offer.freeBytes)){
-      append(card,'small',(insufficient?t('空間不足','空间不足','Insufficient space')+' · ':'')+t('本次傳輸','本次传输','Transfer')+' '+panel.size(offer.total)+' · '+t('可用空間','可用空间','Available')+' '+panel.size(offer.freeBytes));
+      append(card,'small',(insufficient?t('空間不足','空间不足','Insufficient space')+' · ':'')+t('本次傳輸','本次传输','Transfer')+' '+panel.size(required)+' · '+t('可用空間','可用空间','Available')+' '+panel.size(offer.freeBytes));
     }
     const list = append(card, 'details', '');
     const formatSize = bytes => offer.largeThreshold && bytes >= 1e9 ? (bytes/1e9).toLocaleString(undefined,{maximumFractionDigits:2})+' GB' : panel.size(bytes);

@@ -6,7 +6,10 @@ module.exports = function createClipboardManager(store, window, transport) {
   db.exec('CREATE TABLE IF NOT EXISTS local_clipboard(id TEXT PRIMARY KEY,type TEXT NOT NULL,data BLOB NOT NULL,used INTEGER NOT NULL)');
   const prefs = {...{enabled:false, shortcut:'Ctrl+Shift+Space', peer:'', interval:750, limit:200, days:7, images:true, theme:'dark',font:'system',size:'15'}, ...store.getSetting('locallink.clipboard', {})};
   let previous, registered, timer, busy=false, generation=0;
-  let sequence, sampledSequence;
+  let sequence, sampledSequence,hasFiles;
+  if(process.platform==='win32'){
+    try{hasFiles=require('./transfer-win32-'+process.arch+'.node').clipboardHasFiles;}catch{}
+  }
   if(process.platform==='win32' && process.arch==='x64'){
     try{sequence=require('../vendor/clipboard-sequence/sequence.node');}
     catch(error){console.warn('Clipboard sequence unavailable:',error.message);}
@@ -16,6 +19,12 @@ module.exports = function createClipboardManager(store, window, transport) {
   const save = ()=>store.setSetting('locallink.clipboard',prefs);
   const trusted = id=>Boolean(id && store.getSetting('locallink.trust.'+id,{}).paired);
   const allowed = id=>id===prefs.peer && trusted(id);
+  const desktopPeer=id=>{
+    const peer=transport()?.peers.get(id);
+    return ['desktop','laptop'].includes(peer?.deviceType) && peer.protocol==='https' && peer.locallink?.clipboard===1;
+  };
+  const validPng=data=>data.length>=24 && data.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) &&
+    data.readUInt32BE(16)>0 && data.readUInt32BE(20)>0 && data.readUInt32BE(16)*data.readUInt32BE(20)<=32000000;
   const hash=(type,data)=>createHash('sha256').update(type).update(data).digest('hex');
   const prune=()=>db.prepare('DELETE FROM local_clipboard WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (ORDER BY used DESC,rowid DESC) n, sum(length(data)) OVER (ORDER BY used DESC,rowid DESC) bytes, used FROM local_clipboard) WHERE n>? OR bytes>104857600 OR used<?)').run(prefs.limit,Date.now()-prefs.days*86400000);
   function remember(type,data,id){
@@ -36,19 +45,23 @@ module.exports = function createClipboardManager(store, window, transport) {
     try {
       const packet=await serialize(async()=>{
         if(epoch!==generation)return;
+        if(hasFiles?.()){previous=null;return;}
         const [item]=await clipboard.read();
+        if(item?.types.some(type=>/^(text\/uri-list|application\/x-gnome-copied-files|public\.file-url|CF_HDROP)$/i.test(type))){previous=null;return;}
         const type=['image/png','text/plain'].find(t=>item?.types.includes(t));
         if(!type){previous=null;return;}
         if(type==='image/png' && !prefs.images && !allowed(prefs.peer)){previous=null;return;}
         const blob=await item.getType(type);
         if(blob.size>8*1024*1024 || !blob.size){previous=null;return;}
         const data=Buffer.from(await blob.arrayBuffer()), id=hash(type,data);
-        if(epoch!==generation || previous===id)return;
+        // A slow PNG conversion must not overwrite newer clipboard content.
+        if(epoch!==generation || previous===id || (stamp && sequence()!==stamp))return;
+        if(type==='image/png'&&!validPng(data)){previous=null;return;}
         const baseline=previous===undefined;
         previous=id;
         if(baseline)return;
         remember(type,data,id);
-        if(allowed(prefs.peer))return {type,data:data.toString('base64')};
+        if(allowed(prefs.peer)&&desktopPeer(prefs.peer))return {type,data:data.toString('base64')};
       });
       if(epoch===generation)sampledSequence=stamp;
       const service=transport(), peer=service?.peers.get(prefs.peer);
@@ -129,10 +142,11 @@ module.exports = function createClipboardManager(store, window, transport) {
   });
   app.once('will-quit',()=>{clearInterval(timer);if(registered)globalShortcut.unregister(registered);});
   return {state,allowed,revoke(id){if(id===prefs.peer)configure({peer:''});},receive(id,body){return serialize(async()=>{
-    if(!allowed(id)||!['text/plain','image/png'].includes(body?.type)||typeof body.data!=='string')return false;
+    if(!allowed(id)||!desktopPeer(id)||!['text/plain','image/png'].includes(body?.type)||typeof body.data!=='string')return false;
+    if(body.data.length>Math.ceil(8*1024*1024/3)*4)return false;
     const data=Buffer.from(body.data,'base64');
     if(!data.length||data.length>8*1024*1024)return false;
-    if(body.type==='image/png' && (!data.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')) || data.length<24 || data.readUInt32BE(16)*data.readUInt32BE(20)>32000000))return false;
+    if(body.type==='image/png' && !validPng(data))return false;
     await write(body.type,data);remember(body.type,data,previous);return true;
   });}};
 };
