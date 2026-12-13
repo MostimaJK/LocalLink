@@ -4,7 +4,9 @@
 
 在同一個區域網路內，讓 Windows 與 Mac 互傳檔案、資料夾和文字。每台裝置都有獨立的對話與傳輸記錄。
 
-**[LocalLink 1.2.5](https://github.com/MostimaJK/LocalLink/releases/tag/v1.2.5)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.2.5.md)
+[手機端預覽](mobile/locallink/README.md) · 使用手機瀏覽器掃描電腦上的 QR 碼即可配對，不必安裝 App。
+
+已發行版本 · **[LocalLink 1.3.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.3.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.3.0.md)
 
 ![LocalLink 1.2.5 深色模式中的檔案收發記錄](docs/screenshots/desktop-125-zh-Hant.png)
 
@@ -12,18 +14,18 @@
 
 | 平台 | 下載 | 大小 |
 | --- | --- | ---: |
-| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-Setup-1.2.5.exe) | 120.2 MiB |
-| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-1.2.5-Portable.exe) | 109.6 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-1.2.5-arm64.dmg) | 125.9 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/LocalLink-1.2.5-x64.dmg) | 132.5 MiB |
+| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-Setup-1.3.0.exe) | 120.2 MiB |
+| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-Portable.exe) | 109.6 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-arm64.dmg) | 125.9 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-x64.dmg) | 132.5 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.2.5/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
 
-## 1.2.5 更新重點
+## 1.3.0 更新重點
 
-- **Windows 傳輸。** x64 版使用 Rust 計算檔案校驗值並讀取上傳檔案。若原生模組無法載入，會自動切回 Node.js。macOS 繼續使用 Node.js。
-- **裝置對話。** 連續傳輸共用時間標記，檔案氣泡改用中性灰，並依簡繁中文選擇字型，方便在深色模式下閱讀。
-- **免安裝版。** Windows 免安裝版改用 7z 壓縮以縮小下載檔案，每次啟動時會解壓縮。
+- **傳輸與校驗。** 可暫停及續傳相容的傳輸批次。支援新版 Rust 模組的 Windows x64 裝置間使用 BLAKE3，其他桌面傳輸沿用 SHA-256。
+- **離線佇列。** 拖曳排列收藏裝置。選取離線裝置並加入檔案，上線後會自動開始傳送。可在傳輸中心管理佇列。
+- **快速分享。** 在檔案上按右鍵即可轉傳、複製路徑，或建立可限制時間與下載次數的區域網路連結。
 
 Windows 安裝版可在「設定 → 關於 → 檢查更新」選擇「下載、安裝並重新啟動」。請先完成傳輸；若安裝中斷，可回到「關於」查看結果並重試已校驗的安裝包。
 
@@ -69,6 +71,6 @@ Windows x64 打包需要 Node.js 22 以上版本、穩定版 Rust（MSVC）、Vi
 
 ## 限制
 
-桌面傳輸已解除檔案與資料夾項目數量上限，預設超過 10 GB 的批次須手動確認，門檻可在設定中調整。桌面版直接傳送資料夾內的檔案並還原相對路徑，略過空資料夾；請更新兩端以支援目錄直傳。未完成的單檔重試時從頭傳送，預設協定尚無斷點續傳，通話仍在舊協定。已在本機透過 HTTPS 驗證 1.2.3 與 1.2.5 雙向傳輸超過 10 GiB 的檔案，實際速度取決於網路和裝置。本次提供 Windows x64 與兩種 Mac 架構的桌面程式。
+桌面傳輸已解除檔案與資料夾項目數量上限，預設超過 10 GB 的批次須手動確認，門檻可在設定中調整。桌面版直接傳送資料夾內的檔案並還原相對路徑，略過空資料夾；請更新兩端以支援目錄直傳。相容的 HTTPS 裝置間可續傳至少 1 MiB 的檔案，通話仍在舊協定。已在本機透過 HTTPS 驗證 1.2.3 與 1.2.5 雙向傳輸超過 10 GiB 的檔案，實際速度取決於網路和裝置。本次提供 Windows x64 與兩種 Mac 架構的桌面程式。
 
 基於 Orbit 開發，靈感來自 LocalSend，無官方關聯。保留 [MIT 授權](LICENSE) 與 [第三方聲明](desktop/THIRD-PARTY-NOTICES.txt)。另見 [Rust 授權聲明](desktop/RUST-NOTICES.txt) 與 [Google Sans 授權](desktop/src/fonts/google-sans/OFL.txt)。
