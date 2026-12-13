@@ -77,6 +77,7 @@ test('authenticated pairing enables receive consent once; revocation restores pr
   await app.evaluate(({dialog})=>{globalThis.__trustPrompts=[];dialog.showMessageBox=async(win,options)=>{globalThis.__trustPrompts.push(options.checkboxLabel||null);return {response:1,checkboxChecked:true};};});
   const discovery=await page.evaluate(address=>window.orbitAPI.invoke('locallink-discover',address),'127.0.0.1:'+sender.port);
   expect(discovery.ok).toBe(true);
+  expect(sender.peers.size,'registration includes a valid certificate and listening port').toBe(1);
   const receiver=[...sender.peers.values()][0],senderId='localsend:'+sender.fingerprint;
   await Promise.all([sender.sendMessage(receiver.id,'Not trusted yet'),page.locator('.ll-receipt-accept').click()]);
   expect(await app.evaluate(()=>globalThis.__trustPrompts)).toEqual([]);

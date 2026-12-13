@@ -2319,6 +2319,8 @@ app.whenReady().then(async () => {
   ipcMain.on('locallink-batch-summary',(event,id)=>{event.returnValue=globalDb.transfers.batchSummary(id);});
   ipcMain.on('locallink-list-transfers',(event,query)=>{event.returnValue=globalDb.transfers.list(query||{}).map(row=>({...row,hasSendCache:row.direction==='outgoing'&&inOutbox(row)}));});
   ipcMain.handle('locallink-discover',async(event,address)=>{
+    // Register only after the local certificate and listening port are available.
+    if(localSendStarting)await localSendStarting;
     try{if(!localSendInstance)throw new Error('Transport is not running');return {ok:true,peer:await localSendInstance.discover(address)};}
     catch(error){return {ok:false,error:error.message};}
   });
