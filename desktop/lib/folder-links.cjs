@@ -58,6 +58,16 @@ function create(db,send,notify=()=>{},archive,progress=()=>{}){
  const write=(p,rows)=>db.setSetting(key(p),rows);
  const find=(p,id)=>read(p).find(r=>r.id===id);
  const save=(p,item)=>write(p,[item,...read(p).filter(i=>i.id!==item.id)]);
+ const trusted=p=>db.getSetting('ll.syncTrust.'+p,false)===true;
+ const meters=new Map();
+ function report(p,id,name,offset){
+  const meter=meters.get(p);
+  if(!meter||meter.id!==id||meter.name!==name)return;
+  const now=Date.now();
+  if(offset&&now-meter.tick<120)return;
+  meter.tick=now;
+  progress({...meter,bytes:meter.completed+Math.min(meter.size,offset)});
+ }
  const receiving=new Set(),syncing=new Set(),stopped=new Set();
  const baseKey=item=>'ll.sync.'+item.folder.id;
  function remember(item,name,hash){
@@ -72,7 +82,7 @@ function create(db,send,notify=()=>{},archive,progress=()=>{}){
   if(receiving.has(p))throw Error('接收端正忙');
   receiving.add(p);
   try{
-   await transfer.receive(item.folder,file,expected,msg=>send(p,{...msg,id:item.id}),()=>ensure(p,item),archive);
+   await transfer.receive(item.folder,file,expected,async msg=>{const result=await send(p,{...msg,id:item.id});if(msg.op==='read')report(p,item.id,msg.name,msg.offset);return result},()=>ensure(p,item),archive);
    remember(item,file.name,file.hash);
    return {ok:true};
   }finally{receiving.delete(p)}
@@ -84,19 +94,19 @@ function create(db,send,notify=()=>{},archive,progress=()=>{}){
  }
  async function remote(p,m){
   const rows=read(p);
-  if(m.op==='ping')return {ok:true};
+  if(m.op==='ping')return {ok:true,trusted:trusted(p)};
   if(typeof m.id!=='string'||! /^[a-f0-9-]{36}$/.test(m.id))fail();
   let item=rows.find(r=>r.id===m.id);
   if(m.op==='invite'&&!item){
    if(!valid(m.name)||!valid(m.root)||rows.length>=100)fail();
    item={id:m.id,name:m.name,other:m.root,state:'incoming'};
-   save(p,item);notify(p);
+   save(p,item);notify(p,'invite',item);
   }
   if(!item&&m.op==='status')return {state:'missing'};
   if(!item)fail();
   if(m.op==='unlink'){write(p,rows.filter(r=>r.id!==m.id));return {ok:true}}
   if(m.op==='check'){ensure(p,item);return {ok:true}}
-  if(m.op==='read'){ensure(p,item);return transfer.read(item.folder,m,()=>ensure(p,item))}
+  if(m.op==='read'){ensure(p,item);report(p,item.id,m.name,m.offset);return transfer.read(item.folder,m,()=>ensure(p,item))}
   if(m.op==='receive'){if(m.to!==item.folder?.id)fail();return take(p,item,m.file,m.expected)}
   if(m.op==='invite'||m.op==='status')return {state:item.state,allowed:!!item.allowed,paused:!!item.paused,root:item.state==='linked'&&!item.paused?item.folder.root:null};
   if(m.op!=='manifest'||!active(p,item)||busy.has(p))fail();
@@ -109,6 +119,15 @@ function create(db,send,notify=()=>{},archive,progress=()=>{}){
  }
  async function local(p,m,folder){
   let item=find(p,m.id);
+  if(m.op==='trustState'||m.op==='trust'){
+   if(m.op==='trust'){
+    db.setSetting('ll.syncTrust.'+p,m.value===true);
+    write(p,read(p).map(r=>r.folder?{...r,allowed:m.value===true,revision:crypto.randomUUID()}:r));
+   }
+   let other=null;
+   try{const result=await send(p,{op:'ping'});if(typeof result.trusted==='boolean')other=result.trusted}catch{}
+   return {mine:trusted(p),other};
+  }
   if(m.op==='ping'){const start=Date.now();await send(p,{op:'ping'});return Date.now()-start}
   const interval=m.interval??0;
   if(![0,5,15,30,60,120,360,720,1440].includes(interval))fail();
@@ -123,18 +142,18 @@ function create(db,send,notify=()=>{},archive,progress=()=>{}){
   if(m.op==='edit'){
    if(!item?.folder||!valid(m.name))fail();
    const next={...item,name:m.name.trim(),interval,folder:folder||item.folder};
-   if(folder){next.allowed=false;next.synced=false;delete next.count;delete next.checkedAt;delete next.failed}
+   if(folder){next.allowed=trusted(p);next.synced=false;delete next.count;delete next.checkedAt;delete next.failed}
    if(folder||interval!==item.interval)next.attempted=Date.now();
    save(p,next);
   }
   if(m.op==='new'){
    if(!valid(m.name)||!folder||read(p).length>=100)fail();
-   item={id:crypto.randomUUID(),name:m.name.trim(),folder,interval,state:'draft'};
+   item={id:crypto.randomUUID(),name:m.name.trim(),folder,interval,allowed:trusted(p),state:'draft'};
    save(p,item);
   }
   if(m.op==='accept'){
    if(item?.state!=='incoming'||!folder)fail();
-   save(p,{...item,folder,interval,state:'linked',attempted:Date.now()});
+   save(p,{...item,folder,interval,allowed:trusted(p),state:'linked',attempted:Date.now()});
   }
   if(m.op==='reject'&&item?.state==='incoming')save(p,{id:item.id,name:item.name,state:'rejected'});
   if(m.op==='remove'&&item){
@@ -156,6 +175,8 @@ function create(db,send,notify=()=>{},archive,progress=()=>{}){
      const live=find(p,r.id);if(live?.state!==r.state||live.paused)continue;
      if(reply.state==='missing'&&r.state==='linked'){write(p,read(p).filter(i=>i.id!==r.id));continue}
      if(reply.paused){if(!live.remotePaused)save(p,{...live,remotePaused:true});continue}
+     if(reply.state==='linked'&&live.state!=='linked')notify(p,'accept',live);
+     if(reply.state==='rejected')notify(p,'reject',live);
      if(reply.state==='linked'&&valid(reply.root)&&(live.other!==reply.root||live.remotePaused||live.state!=='linked'))save(p,{...live,state:'linked',remotePaused:false,other:reply.root,attempted:Date.now()});
      if(reply.state==='rejected')save(p,{...r,state:'declined'});
     }catch{break}
@@ -176,21 +197,25 @@ function create(db,send,notify=()=>{},archive,progress=()=>{}){
     if(wanted&&(wanted.size!==plan.length||plan.some(r=>{
      const w=wanted.get(r.name);return w.kind!==r.kind||w.local?.hash!==r.local?.hash||w.remote?.hash!==r.remote?.hash;
     })))throw Error('文件已变化，请刷新差异后重试');
-    let done=0;
+    let done=0,completed=0;
+    const bytesTotal=plan.reduce((n,r)=>n+(r.kind==='upload'?r.local:r.remote).size,0);
+    const started=Date.now();
     for(const row of plan){
      ensure(p,item);if(stopped.has(m.id))break;
-     progress({id:m.id,done,total:plan.length,name:row.name});
+     const size=(row.kind==='upload'?row.local:row.remote).size;
+     meters.set(p,{id:m.id,done,total:plan.length,name:row.name,size,bytesTotal,started,completed,tick:0});
+     report(p,m.id,row.name,0);
      if(row.kind==='upload'){
       const result=await send(p,{id:m.id,op:'receive',to:live.otherId,file:{name:row.name,...row.local},expected:row.remote?.hash||null});
       if(!result?.ok)fail();
       remember(item,row.name,row.local.hash);
      }else await take(p,item,{name:row.name,...row.remote},row.local?.hash||null);
-     done++;
+     done++;completed+=size;
     }
     ensure(p,item);
     save(p,{...find(p,item.id),synced:!!live.synced||done>0||!rows.length,lastSync:done||!rows.length?Date.now():live.lastSync,count:rows.length-done});
-    return {done,remaining:rows.length-done,stopped:stopped.has(m.id)};
-   }finally{syncing.delete(p);stopped.delete(m.id)}
+    return {done,completed,conflicts:rows.filter(r=>r.kind==='conflict').length,remaining:rows.length-done,stopped:stopped.has(m.id)};
+   }finally{meters.delete(p);syncing.delete(p);stopped.delete(m.id)}
   }
   if(m.op==='compare'){
    if(!item||!active(p,item))fail();

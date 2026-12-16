@@ -24,8 +24,8 @@
       const section=node('section',null,'ll-settings-card'),body=node('div',null,'ll-settings-card-body');
       section.append(node('div',label,'ll-settings-card-head'),body);page.append(section);return body;
     }
-    const general=card(t('本机历史记录','Local history'));
-    general.append(toggle(t('启用剪贴板历史','Keep clipboard history'),prefs.enabled,async enabled=>{
+    const general=card(t('本机历史记录','Local history','本機歷史記錄'));
+    general.append(toggle(t('启用剪贴板历史','Keep clipboard history','啟用剪貼簿歷史'),prefs.enabled,async enabled=>{
       await call('enable',enabled);await settings(host);
     }));
     {
@@ -55,21 +55,21 @@
         const ctrlSide=prefs.canChooseCtrl&&e.ctrlKey&&held.size===1?(held.has('ControlLeft')?1:2):0;
         try{showStatus(await call('shortcut',{shortcut:[...modifiers,name].join('+'),ctrlSide}));}catch(err){notice(err.message);}
       };
-      row.append(node('span',t('历史记录快捷键','History shortcut')),key);
+      row.append(node('span',t('历史记录快捷键','History shortcut','歷史記錄快速鍵')),key);
       row.classList.add('ll-clip-shortcut');
       general.append(row,hint);
     }
     if(prefs.enabled){
-      general.append(toggle(t('记录图片','Keep images'),prefs.images,on=>call('images',on)));
-      const storage=card(t('存储','Storage'));
+      general.append(toggle(t('记录图片','Keep images','記錄圖片'),prefs.images,on=>call('images',on)));
+      const storage=card(t('存储','Storage','儲存'));
       function choice(label,action,numbers,current,format){
         const line=node('label',null,'ll-setting-row'),select=node('select');
         for(const n of numbers)select.add(new Option(format(n),String(n)));
         select.value=String(current);select.onchange=()=>call(action,Number(select.value)).catch(e=>notice(e.message));
         line.append(node('span',label),select);storage.append(line);
       }
-      choice(t('最多保留','Entry limit'),'limit',[50,100,200],prefs.limit,n=>t(n+' 条',String(n)));
-      choice(t('保留时间','Retention'),'days',[1,7,30],prefs.days,n=>t(n+' 天',n+' days'));
+      choice(t('最多保留','Entry limit'),'limit',[50,100,200],prefs.limit,n=>t(n+' 条',String(n),n+' 筆'));
+      choice(t('保留时间','Retention','保留時間'),'days',[1,7,30],prefs.days,n=>t(n+' 天',n+' days'));
       window.LocalLinkSelect.enhance(storage);
     }
 
@@ -83,14 +83,14 @@
     option(detection,t('检查间隔','Check interval','檢查間隔'),'interval',[250,500,750,1000,2000].map(n=>[String(n),t(n+' 毫秒',n+' ms',n+' 毫秒')+(n===750?t('（默认）',' (default)','（預設）'):'')]));
     detection.append(node('p',t('用于历史记录和设备共享。间隔越短，发现新内容越快。','Applies to history and device sharing. Shorter intervals detect changes sooner.','用於歷史記錄和裝置共享。間隔越短，發現新內容越快。'),'ll-settings-copy'));
     window.LocalLinkSelect.enhance(detection);
-    const appearance=card(t('历史窗口外观','History window appearance'));
-    option(appearance,t('主题','Theme'),'theme',[['dark',t('深色','Dark')],['light',t('浅色','Light')],['system',t('跟随 Windows','Follow Windows')]]);
-    option(appearance,t('字体','Font'),'font',[['system',t('系统字体','System font')],['Microsoft YaHei UI','Microsoft YaHei UI'],['Consolas','Consolas']]);
-    option(appearance,t('字号','Font size'),'size',['13','15','17','19'].map(n=>[n,n+' px']));
+    const appearance=card(t('历史窗口外观','History window appearance','歷史視窗外觀'));
+    option(appearance,t('主题','Theme','主題'),'theme',[['dark',t('深色','Dark')],['light',t('浅色','Light','淺色')],['system',t('跟随 Windows','Follow Windows','跟隨 Windows')]]);
+    option(appearance,t('字体','Font','字型'),'font',[['system',t('系统字体','System font','系統字型')],['Microsoft YaHei UI','Microsoft YaHei UI'],['Consolas','Consolas']]);
+    option(appearance,t('字号','Font size','字級'),'size',['13','15','17','19'].map(n=>[n,n+' px']));
     window.LocalLinkSelect.enhance(appearance);
     const actions=node('div',null,'ll-clip-actions');
-    if(prefs.enabled)actions.append(button(t('查看历史记录','View history'),()=>call('open')));
-    actions.append(button(t('清空历史记录','Clear history'),async()=>{if(confirm(t('清空本机剪贴板历史记录？','Clear local clipboard history?')))await call('clear');}));
+    if(prefs.enabled)actions.append(button(t('查看历史记录','View history','檢視歷史記錄'),()=>call('open')));
+    actions.append(button(t('清空历史记录','Clear history','清空歷史記錄'),async()=>{if(confirm(t('清空本机剪贴板历史记录？','Clear local clipboard history?','清空本機剪貼簿歷史記錄？')))await call('clear');}));
     general.append(actions);
   }
   async function device(section,peer){
@@ -106,7 +106,7 @@
       await call('peer',on?peer.userId:'');
       if(on)document.querySelectorAll('[data-clipboard-peer]').forEach(el=>{if(el.dataset.clipboardPeer!==peer.userId)el.querySelector('input').checked=false;});
       const name=peer.alias||peer.username||peer.name||peer.userId;
-      const msg=on?t('剪贴板已切换到 '+name,'Clipboard switched to '+name):t('已停止共享剪贴板','Clipboard sharing stopped');
+      const msg=on?t('剪贴板已切换到 '+name,'Clipboard switched to '+name,'剪貼簿已切換至 '+name):t('已停止共享剪贴板','Clipboard sharing stopped','已停止共享剪貼簿');
       section.querySelector('[role=status]').textContent=msg;notice(msg);
     }));
   }

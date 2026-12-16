@@ -14,6 +14,7 @@ window.Toast = {
     if(this.container?.matches(':popover-open'))this.container.hidePopover();
   },
   show(title, message, typeOrAvatar = null, duration = 4000, task=false) {
+    if(task===true&&!window.Notices?.add(title,message,'transfer',{},false))return;
     if (!this.container) this.init();
     const prefs=window.store?.getState()?.settings;
     const get=(key,def)=>window.orbitAPI.dbGetSetting('locallink.'+key,def);

@@ -6,33 +6,29 @@ Share files, folders and text between Windows and Mac computers on the same loca
 
 [Mobile preview](mobile/locallink/README.md) · Scan the desktop QR code to pair a mobile browser without installing an app.
 
-Latest published build · **[LocalLink 1.4.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.4.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.4.0.md)
+Latest published build · **[LocalLink 1.5.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.5.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.5.0.md)
 
 ![Sent and received files in LocalLink 1.2.5](docs/screenshots/desktop-125-en.png)
 
 ## Download
 
-| Platform | Download | Size |
-| --- | --- | ---: |
-| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-Setup-1.4.0.exe) | 109.5 MiB |
-| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-Portable.exe) | 109.3 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-arm64.dmg) | 125.4 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-x64.dmg) | 131.9 MiB |
+| Platform | Download |
+| --- | --- |
+| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) |
+| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
-## 1.5.0 development build (unreleased)
+## What's new in 1.5.0
 
-- **Read-only sharing.** Right-click a paired device and choose **Set up shared folders** to grant or revoke access. The peer can search and download eligible files. CLI and MCP share access permissions.
-- **Transfers → Shared folders** lists paired computers. Choose local folders and edit their share names before granting read-only access. Changes are not synchronized automatically. Use [CLI or MCP](docs/preview-1.4.0.md#跨设备取文件) to search and request files.
-- **Two-way sync.** Run the development build and approve access on both computers. Review the first transfer. Conflicts and deletions are skipped. Scheduled checks compare files only. Start with a test folder.
+- **Shared folders.** Install 1.5.0 on both computers. Right-click a paired device, choose **Set up shared folders**, then type or select a local path. The other computer chooses its folder when accepting.
+- **Two-way sync.** Compare sizes, modification times and directions in list or tree view before your first sync. Run manual sync in the background across one or more projects.
+- **Sync trust.** Approve folders individually or use the shield on each computer to authorize existing and future linked folders. Only enable this for trusted peers. Independent read-only shares are available through [CLI or MCP](docs/preview-1.4.0.md#跨设备取文件).
+- **Notifications.** Review unread events, invitations, conflicts and transfer results. Improved English, Traditional Chinese and Simplified Chinese interfaces.
 
-## What's new in 1.4.0
-
-- **Windows integration.** Send files from Explorer, start in the background at sign-in and record left or right Ctrl for clipboard history. Choose Setup for regular use or run Portable directly.
-- **Read-only sharing.** Right-click a paired device and choose **Manage read-only sharing** to grant or revoke access. The peer can search and download eligible files. CLI and MCP share access permissions.
-- **Transfers → Read-only sharing** lists paired computers. Each can access one authorized folder. Changes are not synchronized automatically. Use [CLI or MCP](docs/preview-1.4.0.md#跨设备取文件) to search and request files.
-- **Updates.** Daily checks are enabled by default. The title bar shows Update only when a newer release is available. Manage checks in Settings → About.
+Scheduled checks compare files only. Sync skips conflicts and deletions. Backups made before replacements are not automatically pruned. Keep separate backups of important files. If you installed a 1.5.0 test build, download the official installer manually.
 
 ### Transfer features
 

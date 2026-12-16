@@ -49,3 +49,32 @@ test('offline retry, independent disable, conflict skip, revoke and reconnect',a
  offline=true;await op(a,'remove');offline=false;
  assert.deepEqual(await op(b,'list'),[]);
 });
+
+test('device trust is bilateral, inherited by new links and revocable',async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'ll-mutual-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const devices={};
+ for(const id of ['a','b']){
+  const other=id==='a'?'b':'a';
+  const kv=new Map([['locallink.trust.peer',{paired:true}]]);
+  devices[id]=create({getSetting:(k,d)=>structuredClone(kv.get(k)??d),setSetting:(k,v)=>kv.set(k,structuredClone(v))},
+    (p,m)=>devices[other].remote(p,m));
+ }
+ const {a,b}=devices;
+ const trust=(device,value)=>device.local('peer',{op:'trust',value});
+ assert.deepEqual(await trust(a,true),{mine:true,other:false});
+ assert.deepEqual(await b.local('peer',{op:'trustState'}),{mine:false,other:true});
+ assert.deepEqual(await trust(b,true),{mine:true,other:true});
+ const folder=async n=>{const p=path.join(root,n);fs.mkdirSync(p);return grant(p)};
+ for(const n of ['1','2']){
+  const [{id}]=await a.local('peer',{op:'new',invite:true,name:n},await folder('a'+n));
+  await b.local('peer',{op:'accept',id},await folder('b'+n));
+  await a.local('peer',{op:'list'});
+  fs.writeFileSync(path.join(root,'a'+n,'note.txt'),'hello');
+  const {preview}=await a.local('peer',{op:'sync',id});
+  await a.local('peer',{op:'sync',id,selected:preview});
+  assert.equal(fs.readFileSync(path.join(root,'b'+n,'note.txt'),'utf8'),'hello');
+ }
+ await trust(b,false);
+ for(const r of await a.local('peer',{op:'list'}))await assert.rejects(a.local('peer',{op:'sync',id:r.id}));
+});

@@ -1,6 +1,15 @@
 (async()=>{
+  let lang='en';
+  const t=(cn,tw,en)=>lang==='zh-Hans'?cn:lang==='zh-Hant'?tw:en;
   async function applyAppearance(){
-    const {theme,font,size}=await window.clips.appearance();
+    const {theme,font,size,locale}=await window.clips.appearance();
+    document.documentElement.lang=lang=locale||'en';
+    document.title='LocalLink · '+t('剪贴板历史','剪貼簿歷史','Clipboard history');
+    document.querySelector('.grip').title=t('拖动窗口','拖曳視窗','Drag window');
+    const field=document.querySelector('#query'),reset=document.querySelector('#clear');
+    field.placeholder=t('搜索历史','搜尋歷史','Search history');
+    field.setAttribute('aria-label',field.placeholder);
+    reset.title=t('清空搜索','清除搜尋','Clear search');reset.setAttribute('aria-label',reset.title);
     const style=document.documentElement.style;
     style.colorScheme=theme==='system'?'light dark':theme;
     style.fontFamily=font==='system'?'system-ui':('"'+font+'", system-ui');
@@ -29,7 +38,7 @@
     observer.disconnect();
     items.replaceChildren();
     for(const row of rows){
-      const label=row.type==='text/plain'?row.preview:'图片 · '+Math.ceil(row.bytes/1024)+' KiB';
+      const label=row.type==='text/plain'?row.preview:t('图片','圖片','Image')+' · '+Math.ceil(row.bytes/1024)+' KiB';
       if(!label.toLowerCase().includes(query.value.toLowerCase()))continue;
       const b=document.createElement('button');b.textContent=label;
       if(row.type==='image/png'){
@@ -38,10 +47,10 @@
         b.prepend(image);observer.observe(image);
       }
       b.ondblclick=async()=>{
-        try{await window.clips.copy(row.id);status.textContent='已复制';}catch(error){status.textContent=error.message;}
+        try{await window.clips.copy(row.id);status.textContent=t('已复制','已複製','Copied');}catch(error){status.textContent=error.message;}
       };items.append(b);
     }
-    status.textContent=items.children.length?'':query.value?'没有匹配的记录':'暂无历史记录';
+    status.textContent=items.children.length?'':query.value?t('没有匹配的记录','沒有符合的記錄','No matches'):t('暂无历史记录','暫無歷史記錄','No clipboard history yet');
   }
   query.oninput=render;document.onkeydown=e=>{
     if(e.key==='Escape')window.close();

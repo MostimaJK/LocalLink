@@ -17,14 +17,14 @@ test('pair directories and compare over HTTPS',async()=>{
  const data=new Map(),db={getSetting:(k,d)=>data.get(k)??d,setSetting:(k,v)=>data.set(k,v)};
  let client;
  const service=create(db,(_,msg)=>peer.request(client,'ll-workspace',{...msg,action:'folder-link'}),()=>{},path.join(dir,'backup'));
- const peer=new LocalSend({dataDir:dir,receiveDir:other,port:0,alias:()=>'Studio Desktop',discovery:false,workspace:service.remote});
+ const peer=new LocalSend({dataDir:dir,receiveDir:other,port:0,alias:()=>'Studio Desktop',discovery:false,workspace:async(p,m)=>{if(m.op==='read')await new Promise(r=>setTimeout(r,240));return service.remote(p,m)}});
  await peer.start();
  const {app,page}=await launchApp(tmpUserDataDir('link-ui'),[],{keepBootState:true});
  try{
   const port=await page.evaluate(async()=>(await window.orbitAPI.invoke('locallink-diagnostics')).port);
   client=await peer.discover('127.0.0.1:'+port);
   data.set('locallink.trust.'+client.id,{paired:true});
-  await app.evaluate(({dialog},p)=>{dialog.showMessageBox=async()=>({response:1});dialog.showOpenDialog=async()=>({filePaths:[p]})},mine);
+  await app.evaluate(({dialog},p)=>{dialog.showMessageBox=async()=>{throw Error('Native prompt')};dialog.showOpenDialog=async()=>({filePaths:[p]})},mine);
   await page.evaluate(async port=>{
    window.I18n.set('zh-Hans');
    const {peer}=await window.orbitAPI.invoke('locallink-discover','127.0.0.1:'+port);
@@ -64,9 +64,17 @@ test('pair directories and compare over HTTPS',async()=>{
   await click('back');
   const linked=data.get('ll.links.'+client.id)[0];
   await service.local(client.id,{op:'allow',id:invite.id,folderId:linked.folder.id,value:true});
+  await click('trust');await shot('trust');await click('trustSet');await expect(d).toContainText('等待对方信任');await shot('trusted');
   await click('sync');await expect(d.locator('[data-act=selected]')).toBeVisible();
   expect(fs.existsSync(path.join(mine,'cover.png'))).toBe(false);
   await click('selected');
+  await page.locator('.ll-sync-job progress[value]:not([value="0"])').waitFor({timeout:5000});
+  await shot('progress');
+  await d.locator('.hide-job').click();
+  await page.locator('#btn-nav-gallery').click();
+  await expect.poll(()=>fs.existsSync(path.join(mine,'added.txt'))&&fs.existsSync(path.join(other,'docs','proposal.md'))).toBe(true);
+  await expect(page.locator('.ll-sync-job')).toHaveCount(0);
+  await page.evaluate(id=>window.SharedFolders.open({userId:id},'Studio Desktop'),'localsend:'+peer.fingerprint);
   await expect(d.locator('[data-act=sync]')).toBeVisible({timeout:15000});
   expect(fs.readFileSync(path.join(mine,'added.txt')).equals(Buffer.alloc(1100000,23))).toBe(true);
   expect(fs.readFileSync(path.join(mine,'cover.png'),'utf8')).toBe('cover');
@@ -94,6 +102,17 @@ test('pair directories and compare over HTTPS',async()=>{
   await expect.poll(()=>fs.existsSync(path.join(mine,'four.txt'))&&fs.existsSync(path.join(mine2,'three.txt'))).toBe(true);
   await service.local(client.id,{op:'remove',id:otherInvite.id});
   await click('close');await expect(d).toHaveCount(0);
+  await page.locator('#ll-notices').click();
+  await expect(page.locator('#notice-view')).toContainText('文件夹同步完成');
+  await page.evaluate(()=>window.Toast.clear());
+  await app.evaluate(({shell})=>{shell.openPath=async path=>{global.openedPath=path;return ''}});
+  await page.locator('#notice-view').getByText('打开文件夹').last().click();
+  await expect.poll(()=>app.evaluate(()=>global.openedPath)).toBe(mine);
+  await page.locator('#notice-view').screenshot({path:path.resolve('../artifacts/ui-preview/150-center.png')});
+  await page.locator('#notice-all').click();
+  await expect(page.locator('#ll-notices span')).toHaveCount(0);
+  await page.locator('#notice-settings').click();await expect(page.locator('#ll-notice-badge')).toBeVisible();
+  await page.evaluate(()=>window.SettingsModal.close());
   await page.evaluate(id=>window.SharedFolders.open({userId:id},'Studio Desktop'), 'localsend:'+peer.fingerprint);
   await service.local(client.id,{op:'pause',id:invite.id,value:true});
   await click('rescan');await expect(d.locator('[role=alert]')).not.toBeEmpty();

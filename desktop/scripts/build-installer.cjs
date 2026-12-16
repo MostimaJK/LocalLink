@@ -24,6 +24,13 @@ const both=process.argv.includes('--both');
 const verification=process.argv.includes('--verification');
 const output=process.env.LOCALLINK_BUILD_OUTPUT || (both?'dist/windows':verification?'dist/verification':portable?'dist/portable':'dist/installer');
 const config={electronDist:path.dirname(require('electron')),npmRebuild:false,win:{signExecutable:false},directories:{output},nsis:{artifactName:'LocalLink-Setup-${version}.exe',deleteAppDataOnUninstall:false,runAfterFinish:false}};
+// Opt in only with an explicitly selected LocalLink certificate in the Windows store.
+const thumbprint=process.env.LOCALLINK_SIGNING_THUMBPRINT?.replace(/\s/g,'').toUpperCase();
+if(thumbprint){
+ if(!/^[0-9A-F]{40}$/.test(thumbprint))throw Error('Invalid LocalLink certificate thumbprint');
+ config.forceCodeSigning=true;
+ config.win={signExecutable:true,signtoolOptions:{certificateSha1:thumbprint,signingHashAlgorithms:['sha256']}};
+}
 if(portable||both)config.portable={artifactName:process.env.LOCALLINK_PORTABLE_NAME||'LocalLink-${version}-Portable.exe',useZip:false};
 if(verification){
  config.appId='dev.locallink.install-verification';config.productName='LocalLink Verification';

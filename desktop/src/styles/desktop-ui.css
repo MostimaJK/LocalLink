@@ -513,3 +513,44 @@ dialog.ll-folders .diff-grid input[type=checkbox]{order:-1!important;margin:0!im
 
 .ll-folders [data-act=syncAll]+button{margin-left:0}
 .ll-folders .ws-line:has([data-act=syncAll]){flex-wrap:wrap}
+#ll-notices{position:relative}
+#ll-notices span{position:absolute;right:0;top:0;min-width:16px;padding:2px 4px;border-radius:16px;background:#db3749;color:white;font:600 10px system-ui}
+#notice-view{display:flex;flex-direction:column;gap:16px}
+#notice-view .ll-center-rows{display:block;flex:1;overflow:auto}
+#notice-view h4{margin:16px 0 10px}
+.notice-filters{display:flex;gap:4px;border-radius:20px;background:var(--bg-surface);padding:4px;align-self:start}
+.notice-filters button,.notice-item button,.ll-sync-job button{background:transparent;color:var(--text-secondary);border:0;padding:8px 13px;border-radius:18px;cursor:pointer}
+.notice-filters button[aria-pressed=true],.notice-item button,.ll-sync-job button:hover{background:var(--bg-hover);color:var(--text-primary)}
+.notice-item{display:flex;align-items:center;gap:14px;padding:16px;background:var(--bg-surface);border-radius:15px;margin-bottom:7px;cursor:pointer}
+.notice-item>div{flex:1;overflow-wrap:anywhere}
+.notice-item:before{content:"";width:7px;height:7px;border-radius:50%}
+.notice-item.unread:before{background:var(--accent-primary)}
+.notice-item svg{width:20px;color:var(--accent-primary)}
+.notice-item :is(time,p),#notice-view small,.ll-sync-job small{color:var(--text-secondary);font-size:13px}
+.notice-item p{margin-top:5px}
+.ll-folders [data-act=trust]{font-size:12px;border-radius:18px}
+.ll-folders .ws-line:has([data-act=trust]){flex-wrap:wrap}
+.ll-folders .ws-line [data-act=trust]+button{margin-left:auto}
+.ll-folders.sync-active{width:min(470px,94vw)}
+.ll-folders.sync-active>:not(.ll-sync-job){display:none!important}
+.ll-sync-job{padding:20px 24px;background:var(--bg-surface);border-radius:18px;flex:none}
+.ll-sync-job :is(div,b,button){display:flex;align-items:center;gap:8px}
+.ll-sync-job div{justify-content:space-between}
+.ll-sync-job p{margin:14px 0 6px;font-size:13px;overflow-wrap:anywhere}
+.ll-sync-job svg{width:18px}
+.ll-sync-job progress{appearance:none;width:100%;height:7px;margin:4px 0 12px;border:0}
+.ll-sync-job progress::-webkit-progress-bar{background:var(--border-strong);border-radius:8px}
+.ll-sync-job progress::-webkit-progress-value{background:var(--accent-primary);border-radius:8px}
+.ll-center .hide-job{display:none}
+
+.ll-notification-options .ll-setting-row{min-height:44px;border-bottom:1px solid var(--border-subtle)}
+.ll-notification-options .ll-setting-row:last-child{border:0}
+.ll-sync-job .hide-job{white-space:nowrap}
+
+dialog.ll-folders.is-diff.sync-active,dialog.ll-folders.sync-active{width:min(484px,94vw)}
+dialog.ll-folders section.ll-sync-job{margin:0;border:none;background:var(--bg-surface);padding:20px 22px}
+.ll-folders .ll-sync-job button{background:transparent;height:32px;padding:0 8px}
+.ll-folders .ll-sync-job button:hover{background:var(--bg-hover)}
+.ll-sync-job small{line-height:1.5}
+.ll-sync-job .stop-job{white-space:nowrap}
+.ll-sync-job p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

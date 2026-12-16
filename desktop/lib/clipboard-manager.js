@@ -119,7 +119,7 @@ module.exports = function createClipboardManager(store, window, transport) {
       case 'open':open();return;
       case 'days':if([1,7,30].includes(value))return configure({days:value});throw Error('Invalid retention');
       case 'images':return configure({images:value===true});
-      case 'appearance':return {theme:prefs.theme,font:prefs.font,size:prefs.size};
+      case 'appearance':return {locale:store.getSetting('locallink.language','en'),theme:prefs.theme,font:prefs.font,size:prefs.size};
       case 'theme':case 'font':case 'size':{
         const choices={theme:['dark','light','system'],font:['system','Microsoft YaHei UI','Consolas'],size:['13','15','17','19']};
         if(!choices[action].includes(value))throw Error('Invalid appearance option');

@@ -19,6 +19,7 @@ window.UpdateNotice = {
     const api=window.orbitAPI;
     this.available=this.enabled() && version && api.dbGetSetting('ll.ignore','')!==version &&
       (api.dbGetSetting('ll.later','')!==version||Date.now()>=api.dbGetSetting('ll.until',0)) ? version : '';
+    if(this.available)window.Notices?.add(window.LocalSendPanel.text("發現新版本","发现新版本","Update available"),'LocalLink '+this.available,'update',{unique:'update-'+this.available},false);
     window.LocalLinkSupport?.paint();
   },
   async refresh(){

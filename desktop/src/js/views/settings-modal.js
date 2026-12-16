@@ -76,6 +76,7 @@ window.SettingsModal = {
     var navItems = [
       { tab: 'account', icon: 'settings', label: window.LocalSendPanel.text('通用','通用','General') },
       { tab: 'appearance', icon: 'palette', label: window.I18n.t('s2') },
+      { tab:'notices',icon:'bell',label:window.LocalSendPanel.text('通知','通知','Notifications') },
       { tab:'clipboard', icon:'clipboard', label:window.LocalSendPanel.text('剪貼簿','剪贴板','Clipboard') },
       { tab: 'everything', icon: 'search', label: window.LocalSendPanel.text('檔案搜尋','文件搜索','File search') },
       { tab: 'agent', icon: 'bot', label: window.LocalSendPanel.text('AI 存取','AI 访问','AI access') },
@@ -1379,12 +1380,26 @@ window.SettingsModal = {
         }
       });
       content.querySelector('#net-bandwidth').addEventListener('change', function(e) { updateNetwork('netBandwidthLimit', parseInt(e.target.value, 10) || 0); });
-    } else if (tabName === 'notifications' && window.orbitAPI.dbGetSetting('locallink.transport','localsend') === 'localsend') {
+    } else if (['notifications','notices'].includes(tabName) && window.orbitAPI.dbGetSetting('locallink.transport','localsend') === 'localsend') {
       content.innerHTML='<section class="ll-settings-card"><div class="ll-settings-card-head"></div><div class="ll-settings-card-body ll-notification-options"></div></section>';
       content.querySelector('.ll-settings-card-head').textContent=t('通知','通知','Notifications');
       const body=content.querySelector('.ll-notification-options');
+      if(tabName==='notices'){
+        const heading=document.createElement('h3');heading.className='ll-settings-title';heading.textContent=t('通知','通知','Notifications');content.prepend(heading);
+        content.querySelector('.ll-settings-card-head').textContent=t('通知偏好','通知偏好','Preferences');
+        const row=document.createElement('label');row.className='ll-setting-row';row.textContent=t('保留時間','保留时间','Keep notifications');
+        const days=document.createElement('select');
+        for(const n of [7,30,90])days.add(new Option(n+t(' 天',' 天',' days'),String(n)));
+        days.value=String(window.orbitAPI.dbGetSetting('ll.noticeDays',30));
+        days.onchange=()=>{window.orbitAPI.dbSetSetting('ll.noticeDays',Number(days.value));window.Notices.trim()};
+        row.append(days);body.append(row);
+      }
       for(const [id,key,label,initial] of [
         ['ll-transfer-notifications','locallink.transferNotifications',t('應用程式內通知','应用内通知','In-app notifications'),true],
+        ['ll-notice-badge','locallink.showBadge',t('未讀角標','未读角标','Unread badge'),true],
+        ['ll-file-alerts','locallink.notice.transfer',t('檔案傳輸','文件传输','File transfers'),true],
+        ['ll-sync-alerts','locallink.notice.sync',t('共享資料夾','共享文件夹','Shared folders'),true],
+        ['ll-update-alerts','locallink.notice.update',t('版本更新','版本更新','Updates'),true],
         ['ll-notification-sound','locallink.notificationSound',t('通知提示音','通知提示音','Notification sound'),false],
         ['ll-system-notifications','locallink.systemNotifications',t('背景傳輸系統通知','后台传输系统通知','System notifications for background transfers'),false]
       ]){
@@ -1393,6 +1408,7 @@ window.SettingsModal = {
         box.checked=window.orbitAPI.dbGetSetting(key,initial);
         box.onchange=()=>{
           window.orbitAPI.dbSetSetting(key,box.checked);
+          if(id==='ll-notice-badge')window.Notices.badge();
           if(id==='ll-transfer-notifications'&&!box.checked)window.Toast.clear();
           if(id==='ll-notification-sound'&&box.checked)window.NotificationSound?.play({volume:45,type:'gentle'});
         };

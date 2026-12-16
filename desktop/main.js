@@ -1682,7 +1682,7 @@ app.whenReady().then(async () => {
     return {ok:false};
   });
   function saveDeviceTrust(peerId, value) {
-    if(!value.paired){globalDb.setSetting('ll.links.'+peerId,[]);clips.revoke(peerId);globalDb.setSetting('ll.workspace.'+peerId,null);}
+    if(!value.paired){globalDb.setSetting('ll.syncTrust.'+peerId,false);globalDb.setSetting('ll.links.'+peerId,[]);clips.revoke(peerId);globalDb.setSetting('ll.workspace.'+peerId,null);}
     globalDb.setSetting('locallink.trust.'+peerId,value);
     if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('locallink-trust-changed',{peerId});
   }
@@ -2095,9 +2095,9 @@ app.whenReady().then(async () => {
   });
   const links=require('./lib/folder-links.cjs').create(globalDb,async(id,msg)=>{
     const peer=localSendInstance?.peers.get(id);
-    if(peer?.protocol!=='https'||peer.id!==id||'localsend:'+peer.fingerprint!==id)throw Error('设备离线，请重新搜索设备');
+    if(peer?.protocol!=='https'||peer.id!==id||'localsend:'+peer.fingerprint!==id)throw Error(llText('裝置離線，請重新搜尋','设备离线，请重新搜索设备','Device offline. Search again.'));
     return localSendInstance.request(peer,'ll-workspace',{action:'folder-link',...msg},null,{timeout:['manifest','receive'].includes(msg.op)?600000:15000});
-  },peerId=>mainWindow?.webContents.send('ll-folder-invite',peerId),path.join(app.getPath('userData'),'folder-versions'),data=>mainWindow?.webContents.send('ll-sync-progress',data));
+  },(peerId,type,item)=>mainWindow?.webContents.send('ll-folder-invite',{peerId,type,name:item.name,id:item.id}),path.join(app.getPath('userData'),'folder-versions'),data=>mainWindow?.webContents.send('ll-sync-progress',data));
   let checkingLinks=false;
   setInterval(async()=>{
     if(checkingLinks||!localSendInstance||updatePreparing)return;
@@ -2114,15 +2114,36 @@ app.whenReady().then(async () => {
   ipcMain.handle('ll-folder-links',async(event,{peerId,op,id,name,invite,token,interval,value,selected})=>{
     if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame||!/^localsend:[0-9a-f]{64}$/.test(peerId))throw Error('Invalid request');
     const folder=token?pendingFolders.get(peerId):undefined;
-    if(token&&folder?.id!==token)throw Error('目录选择已过期');
-    if(['new','accept'].includes(op)&&(!folder||token!==folder.id))throw Error('请重新选择目录');
+    if(token&&folder?.id!==token)throw Error(llText('目錄選擇已過期','目录选择已过期','Folder selection expired.'));
+    if(['new','accept'].includes(op)&&(!folder||token!==folder.id))throw Error(llText('請重新選擇資料夾','请重新选择目录','Choose the folder again.'));
     const item=globalDb.getSetting('ll.links.'+peerId,[]).find(i=>i.id===id);
-    if(op==='allow'&&value===true){
-      const choice=await dialog.showMessageBox(mainWindow,{type:'warning',buttons:['取消','允许双向同步'],cancelId:0,defaultId:0,
-        message:'允许这台已配对设备读写所选目录？',detail:[globalDb.getSetting('locallink.trust.'+peerId,{}).alias,peerId,item.folder.root,'对方可以读取、新增和更新文件。仅授权可信项目目录，更新前将保留旧版本。'].join('\n')});
-      if(choice.response!==1)return null;
+    if(op==='open'){
+      if(!globalDb.getSetting('locallink.trust.'+peerId,{}).paired)throw Error(llText('請先配對','请先配对','Pair this device first.'));
+      const folder=item?.folder||workspaceGrant(peerId)?.folders.find(f=>f.id===id);
+      if(!folder||(await workspace.grant(folder.root)).identity!==folder.identity)throw Error(llText('資料夾已變更','目录已变化','Folder changed.'));
+      const error=await shell.openPath(folder.root);
+      if(error)throw Error(error);
+      return true;
     }
-    const result=await links.local(peerId,{op,id,name,invite,interval,value,selected,folderId:item?.folder?.id},folder);
+    const result=await links.local(peerId,{op,id,name,invite,interval,value,selected,folderId:item?.folder?.id},folder).catch(error=>{
+      const translations=new Map([
+        ['目录关联无效或授权已失效',['資料夾關聯無效或授權已失效','目录关联无效或授权已失效','Folder link or permission expired.']],
+        ['目录条目过多，请缩小范围',['資料夾項目過多，請縮小範圍','目录条目过多，请缩小范围','Too many entries. Select a smaller folder.']],
+        ['比对时文件已改变，请重试',['比對時檔案已變更，請重試','比对时文件已改变，请重试','File changed during comparison. Try again.']],
+        ['文件清单过大，请选择较小的目录',['檔案清單過大，請選擇較小的資料夾','文件清单过大，请选择较小的目录','File list too large. Select a smaller folder.']],
+        ['接收端正忙',['接收端忙碌中','接收端正忙','Receiver busy.']],
+        ['同步进行中',['同步進行中','同步进行中','Sync in progress.']],
+        ['请在对方电脑的文件夹设置中允许双向同步',['請在對方電腦的資料夾設定中允許雙向同步','请在对方电脑的文件夹设置中允许双向同步','Allow two-way sync in folder settings on the other computer.']],
+        ['文件已变化，请刷新差异后重试',['檔案已變更，請重新整理差異後重試','文件已变化，请刷新差异后重试','Files changed. Refresh and try again.']],
+        ['正在比对，请稍后刷新',['比對中，請稍後重新整理','正在比对，请稍后刷新','Comparison in progress. Refresh shortly.']],
+        ['目录、权限或文件已变化，请刷新后重试',['目錄、權限或檔案已變更，請重新整理後重試','目录、权限或文件已变化，请刷新后重试','Folder, permissions or file changed. Refresh and try again.']],
+        ['该文件正在同步',['此檔案正在同步','该文件正在同步','This file is already syncing.']],
+        ['目标磁盘空间不足',['目的磁碟空間不足','目标磁盘空间不足','Not enough space on the destination drive.']],
+      ]);
+      const labels=translations.get(error.message);
+      if(labels)throw Error(llText(...labels));
+      throw error;
+    });
     if(token&&folder?.id===token)pendingFolders.delete(peerId);
     return result;
   });
@@ -2139,8 +2160,8 @@ app.whenReady().then(async () => {
         location=picked.filePaths[0];
       }
       if(typeof location!=='string'||!path.isAbsolute(location)||/^[\\/]{2}/.test(location)||
-        (process.platform==='win32'&&!/^[a-z]:[\\/]/i.test(location)))throw Error('请输入本机文件夹的完整路径');
-      const grant=await workspace.grant(location).catch(()=>{throw Error('目录不可用，请检查路径和访问权限')});
+        (process.platform==='win32'&&!/^[a-z]:[\\/]/i.test(location)))throw Error(llText('請輸入本機資料夾的完整路徑','请输入本机文件夹的完整路径','Enter an absolute local folder path.'));
+      const grant=await workspace.grant(location).catch(()=>{throw Error(llText('資料夾無法使用，請檢查路徑與權限','目录不可用，请检查路径和访问权限','Folder unavailable. Check the path and permissions.'))});
       pendingFolders.set(id,grant);
       return {token:grant.id,root:grant.root,name:path.basename(grant.root)};
     }

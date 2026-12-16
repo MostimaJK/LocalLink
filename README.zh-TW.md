@@ -6,33 +6,29 @@
 
 [手機端預覽](mobile/locallink/README.md) · 使用手機瀏覽器掃描電腦上的 QR 碼即可配對，不必安裝 App。
 
-已發行版本 · **[LocalLink 1.4.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.4.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.4.0.md)
+已發行版本 · **[LocalLink 1.5.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.5.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.5.0.md)
 
 ![LocalLink 1.2.5 深色模式中的檔案收發記錄](docs/screenshots/desktop-125-zh-Hant.png)
 
 ## 下載
 
-| 平台 | 下載 | 大小 |
-| --- | --- | ---: |
-| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-Setup-1.4.0.exe) | 109.5 MiB |
-| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-Portable.exe) | 109.3 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-arm64.dmg) | 125.4 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-x64.dmg) | 131.9 MiB |
+| 平台 | 下載 |
+| --- | --- |
+| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) |
+| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
 
-## 1.5.0 開發版（尚未發行）
+## 1.5.0 更新重點
 
-- **唯讀共享**。在已配對的裝置上按右鍵，選擇「設定共享資料夾」來授權或撤銷資料夾存取。對方可搜尋及下載授權範圍內的檔案。CLI 與 MCP 共用權限。
-- 「傳輸任務 → 共享資料夾」列出已配對的電腦。每台電腦可授權多個唯讀資料夾，並自訂共享名稱，不會自動同步變更。透過 [CLI 或 MCP](docs/preview-1.4.0.md#跨设备取文件) 搜尋及取得檔案。
-- **雙向同步**。兩端均需執行開發版並分別授權。首次同步前檢查差異，衝突項與刪除操作會跳過。定時檢查只比對差異。請先用測試資料夾驗證。
+- **共享資料夾**。兩台電腦都安裝 1.5.0 後，在已配對的裝置上按右鍵，選擇「設定共享資料夾」。可輸入路徑或選擇本機資料夾，對方接受邀請時自行選擇位置。
+- **雙向同步**。首次同步前可用列表或樹狀檢視核對檔案大小、修改時間和方向。支援背景執行及一次同步多個項目。
+- **同步信任**。雙方可分別授權單一資料夾，或點擊盾牌信任現有及日後確認關聯的資料夾。只對可信裝置開啟。獨立的唯讀共享可透過 [CLI 或 MCP](docs/preview-1.4.0.md#跨设备取文件) 存取。
+- **通知中心**。查看未讀通知、待處理邀請、檔案衝突與傳輸結果。改善繁體中文、簡體中文和英文介面。
 
-## 1.4.0 更新重點
-
-- **Windows 桌面整合**。從檔案總管傳送檔案，設定登入後在背景啟動，錄製剪貼簿快捷鍵時可區分左右 Ctrl。長期使用建議安裝版，臨時使用可直接執行免安裝版。
-- **唯讀共享**。在已配對的裝置上按右鍵，選擇「管理唯讀共享」來授權或撤銷資料夾存取。對方可搜尋及下載授權範圍內的檔案。CLI 與 MCP 共用權限。
-- 「傳輸任務 → 唯讀共享」列出已配對的電腦。每台電腦可授權一個資料夾，不會自動同步變更。透過 [CLI 或 MCP](docs/preview-1.4.0.md#跨设备取文件) 搜尋及取得檔案。
-- **更新提示**。預設每天自動檢查一次，偵測到新版本時才顯示標題列按鈕。可在「設定 → 關於」關閉。
+定時檢查只比對差異。同步時略過衝突與刪除，覆寫前的備份暫不自動清理。重要檔案請另外備份。若已安裝 1.5.0 測試版，請手動下載安裝正式版。
 
 ### 傳輸功能
 
