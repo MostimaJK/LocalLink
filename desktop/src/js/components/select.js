@@ -15,7 +15,7 @@ window.LocalLinkSelect = {
    const value=document.createElement('span');value.className='ll-select-value';
    trigger.append(value);trigger.insertAdjacentHTML('beforeend','<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>');
    select.after(wrapper);wrapper.append(trigger);
-   const sync=()=>{value.textContent=select.selectedOptions[0]?.label||'—';trigger.disabled=select.disabled;if(select.disabled&&this.active?.trigger===trigger)this.close();};sync();select.addEventListener('change',sync);
+   const sync=()=>{value.textContent=select.selectedOptions[0]?.label||'—';trigger.disabled=select.disabled;if(select.disabled&&this.active?.trigger===trigger)this.close();};sync();select.addEventListener('change',sync);select.addEventListener('ll-sync',sync);
    const observer=new MutationObserver(sync);observer.observe(select,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','label','selected']});
    trigger.addEventListener('click',()=>{if(this.active?.trigger===trigger)this.close();else this.open(select,trigger,sync);});
    trigger.addEventListener('keydown',event=>{

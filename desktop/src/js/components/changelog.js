@@ -14,7 +14,10 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.3.0', 'Latest', [
+        versionBlock('1.4.0', 'Latest', [
+          ['Windows', ['Start in the tray, choose a device from File Explorer and review attachments before sending.']]
+        ]) +
+        versionBlock('1.3.0', '', [
           ['Transfers', ['Resume interrupted transfers, queue files for offline devices and verify compatible desktop transfers with BLAKE3.']],
           ['Devices', ['Reorder favorites, share temporary file links and pair mobile browsers using a QR code.']]
         ]) +

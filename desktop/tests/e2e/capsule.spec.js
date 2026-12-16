@@ -44,5 +44,25 @@ test('device composer grows, keeps drafts and removes individual files',async()=
   await page.locator('.ll-chip-remove').click();
   await expect(input).toHaveValue('保留的文字');
   await expect(input).toBeFocused();
+  const photos=Array.from({length:18},(_,i)=>path.join(dir,'Photo-'+i+'.png'));
+  photos.forEach(file=>fs.writeFileSync(file,'test'));
+  await app.evaluate(({dialog,ipcMain},paths)=>{
+   dialog.showOpenDialog=async()=>({canceled:false,filePaths:paths});
+   global.sentPhotos=[];
+   ipcMain.removeHandler('locallink-send-paths');
+   ipcMain.handle('locallink-send-paths',(_,payload)=>{global.sentPhotos.push(payload.paths);return {ok:true};});
+  },photos);
+  await page.locator('#localsend-send').click();
+  await expect(page.locator('.ll-draft-confirm')).toBeEnabled();
+  await expect(input).toBeFocused();
+  await input.fill('调整后的草稿');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('调整后的草稿\n');
+  expect(await box.locator('ul').evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight>el.clientHeight)).toBe(true);
+  await snap('photos');
+  await input.press('Enter');
+  await expect(page.locator('.ll-draft-confirm')).toHaveCount(0);
+  await expect(input).toHaveValue('调整后的草稿\n');
+  expect(await app.evaluate(()=>global.sentPhotos)).toEqual([photos]);
  }finally{await app.close();}
 });

@@ -50,7 +50,8 @@ test('home QR opens a temporary browser session for sending and receiving',async
   const code=(await page.locator('.share-pin').innerText()).match(/\d{6}/)[0];
   await page.locator('.share-hide').click();
   await guest.setViewportSize({width:320,height:640});
-  const pinBox=await guest.locator('#pin').boundingBox(),buttonBox=await guest.locator('#confirm').boundingBox();
+  await guest.waitForFunction(()=>innerWidth===320 && innerHeight===640);
+  const [pinBox,buttonBox]=await guest.evaluate(()=>['pin','confirm'].map(id=>document.getElementById(id).getBoundingClientRect().toJSON()));
   expect(pinBox.y).toBe(buttonBox.y);
   expect(pinBox.height).toBe(buttonBox.height);
   expect(buttonBox.x+buttonBox.width).toBeLessThanOrEqual(320);
@@ -188,13 +189,18 @@ test('packaged resources retain the icon library and a working native database',
       const prebuilds = path.join(sqlite, 'prebuilds');
       const allowed = [process.platform + '-' + process.arch + '.node'];
       if (process.platform === 'linux') allowed.push('linuxmusl-' + process.arch + '.node');
-      if (process.platform === 'win32' && process.arch === 'x64' && app.getVersion() === '1.3.0') {
+      if (process.platform === 'win32' && process.arch === 'x64') {
         fs.accessSync(path.join(process.resourcesPath, 'licenses', 'RUST-NOTICES.txt'));
         const digest = load('./lib/file-digest.cjs');
         if (!digest.hasBlake || digest.engine !== 'rust') throw Error('Missing Rust binding');
         const probe = path.join(app.getPath('userData'),'checksum.txt');
         fs.writeFileSync(probe,'abc');
         if (await digest.fileDigest(probe) !== load('node:crypto').createHash('sha256').update('abc').digest('hex')) throw Error('Invalid native digest');
+      }
+      const png = await load('sharp')({create:{width:8,height:8,channels:3,background:'#0a84ff'}}).png().toBuffer();
+      if (png.toString('ascii',1,4)!=='PNG') throw Error('Image codec unavailable');
+      for (const asset of ['qrcode-generator/dist/qrcode.js','jsqr/dist/jsQR.js','emoji-picker-element/index.js']) {
+        fs.accessSync(path.join(root, 'node_modules', asset));
       }
       const Database = load('better-sqlite3');
       const backup = path.join(app.getPath('userData'), 'backup-check.sqlite');

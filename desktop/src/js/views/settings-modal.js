@@ -74,13 +74,13 @@ window.SettingsModal = {
     // ⚠ The inline styles are gone — the layer owns `.settings-tab` outright now, so
     // the active state is a class and there is no second writer left to fight it.
     var navItems = [
-      { tab: 'account', icon: 'sliders-horizontal', label: window.LocalSendPanel.text('通用','通用','General') },
-      { tab:'clipboard', icon:'clipboard', label:window.LocalSendPanel.text('剪貼簿','剪贴板','Clipboard') },
-      { tab: 'everything', icon: 'search', label: 'Everything' },
-      { tab: 'agent', icon: 'bot', label: 'MCP' },
+      { tab: 'account', icon: 'settings', label: window.LocalSendPanel.text('通用','通用','General') },
       { tab: 'appearance', icon: 'palette', label: window.I18n.t('s2') },
+      { tab:'clipboard', icon:'clipboard', label:window.LocalSendPanel.text('剪貼簿','剪贴板','Clipboard') },
+      { tab: 'everything', icon: 'search', label: window.LocalSendPanel.text('檔案搜尋','文件搜索','File search') },
+      { tab: 'agent', icon: 'bot', label: window.LocalSendPanel.text('AI 存取','AI 访问','AI access') },
       { tab: 'security', icon: 'shield', label: window.I18n.t('s6'), experimental: true },
-      { tab: 'advanced', icon: 'sliders-horizontal', label: window.orbitAPI.dbGetSetting('locallink.transport','localsend')==='localsend'?(window.I18n.locale==='en'?'Diagnostics':window.I18n.locale==='zh-Hans'?'诊断':'診斷'):window.I18n.t('s7') },
+      { tab: 'advanced', icon: 'activity', label: window.orbitAPI.dbGetSetting('locallink.transport','localsend')==='localsend'?(window.I18n.locale==='en'?'Diagnostics':window.I18n.locale==='zh-Hans'?'诊断':'診斷'):window.I18n.t('s7') },
       { tab: 'about', icon: 'info', label: window.I18n.t('s8') }
     ].filter(function (it) { return !it.experimental || showSecurity; }).map(function (it) {
       return '<button class="settings-tab' + (it.tab === 'account' ? ' active' : '') + '" data-tab="' + it.tab + '">' +
@@ -221,9 +221,6 @@ window.SettingsModal = {
       this.renderTab(name, section);
       section.querySelector(':scope > h3')?.remove();
     }
-    // Protocol switching is infrequent: keep it after everyday controls and backups.
-    const transport = content.querySelector('#transport-mode')?.closest('section');
-    if (transport) content.appendChild(transport);
     const first = content.querySelector('[data-general-section="network"] .ll-settings-card-head');
     if (first && window.orbitAPI.dbGetSetting('locallink.transport', 'localsend') === 'localsend') {
       first.innerHTML = '<i data-lucide="folder-down"></i>' + window.LocalSendPanel.text('接收與儲存', '接收与保存', 'Receiving and saving');
@@ -242,7 +239,7 @@ window.SettingsModal = {
     const t = window.LocalSendPanel.text;
     const behavior = document.createElement('section');
     behavior.className = 'll-settings-card';
-    behavior.innerHTML = `<div class="ll-settings-card-head"><i data-lucide="app-window"></i>${t('視窗行為','窗口行为','Window behavior')}</div><div class="ll-settings-card-body"><label class="ll-setting-row" for="ll-run-in-background">${t('關閉視窗後在背景執行','关闭窗口后在后台运行','Keep running after closing the window')}<input id="ll-run-in-background" type="checkbox" role="switch" class="ll-switch" aria-describedby="ll-background-help"></label><p id="ll-background-help" class="ll-settings-copy">${t('關閉時，點擊 × 會完全退出程式，並中斷進行中的傳輸與通話。開啟後則縮小至系統匣，繼續接收檔案。','关闭时，点击 × 会完全退出程序，并中断进行中的传输与通话。开启后则隐藏到托盘，继续接收文件。','When off, × quits the app and interrupts active transfers and calls. When on, it hides to the system tray and keeps receiving files.')}</p></div>`;
+    behavior.innerHTML = `<div class="ll-settings-card-head"><i data-lucide="app-window"></i>${t('視窗行為','窗口行为','Window behavior')}</div><div class="ll-settings-card-body"><label class="ll-setting-row" for="ll-run-in-background">${t('關閉視窗後在背景執行','关闭窗口后在后台运行','Keep running after closing the window')}<input id="ll-run-in-background" type="checkbox" role="switch" class="ll-switch" aria-describedby="ll-background-help"></label><p id="ll-background-help" class="ll-settings-copy">${t('關閉時，點擊 × 會完全退出程式，並中斷進行中的傳輸。開啟後則縮小至系統匣，繼續接收檔案。','关闭时，点击 × 会完全退出程序，并中断进行中的传输。开启后则隐藏到托盘，继续接收文件。','When off, × quits the app and interrupts active transfers. When on, it hides to the system tray and keeps receiving files.')}</p></div>`;
     const background = behavior.querySelector('#ll-run-in-background');
     background.checked = window.orbitAPI.dbGetSetting('locallink.runInBackground', false) === true;
     background.onchange = () => window.orbitAPI.dbSetSetting('locallink.runInBackground', background.checked);
@@ -251,13 +248,49 @@ window.SettingsModal = {
       row.className='ll-setting-row';box.type='checkbox';box.id='ll-login-start';box.className='ll-switch';box.setAttribute('role','switch');box.disabled=true;
       row.append(t('系統啟動時執行','系统启动时运行','Run at sign-in'),box);
       behavior.querySelector('.ll-settings-card-body').prepend(row);
-      const refresh=async value=>{
-        box.disabled=true;
-        try{box.checked=await window.orbitAPI.invoke('ll-login-start',value);}
-        catch(error){if(typeof value==='boolean')box.checked=!value;window.Toast?.show('LocalLink',error.message,'info');}
-        finally{box.disabled=false;}
+      const trayRow=document.createElement('label'),silent=document.createElement('input');
+      trayRow.className='ll-setting-row';
+      silent.type='checkbox';silent.className='ll-switch';silent.id='ll-login-tray';silent.setAttribute('role','switch');
+      trayRow.append(t('自動啟動時隱藏至系統匣','自动启动时隐藏到托盘','Start in tray at sign-in'),silent);
+      row.after(trayRow);
+      let state={login:false,tray:false};
+      const refresh=async change=>{
+        box.disabled=silent.disabled=true;
+        try{
+          state=await window.orbitAPI.invoke('ll-login-start',change);
+          if(state.blocked)window.Toast?.show('LocalLink',t('請在 Windows 啟動應用程式中啟用 LocalLink','请在 Windows 启动应用中启用 LocalLink','Enable LocalLink in Windows Startup Apps'),'info');
+        }
+        catch(error){window.Toast?.show('LocalLink',error.message,'info');}
+        finally{
+          box.checked=state.login;silent.checked=state.tray;
+          box.disabled=false;silent.disabled=!state.login;
+        }
       };
-      box.onchange=()=>refresh(box.checked);void refresh();
+      box.onchange=()=>refresh({login:box.checked,tray:box.checked});
+      silent.onchange=()=>refresh({login:true,tray:silent.checked});
+      const shellRow=document.createElement('label'),shell=box.cloneNode(false);
+      shell.id='ll-shell-menu';shellRow.className='ll-setting-row';
+      shellRow.append(t('檔案總管右鍵選單「傳送至 LocalLink」','资源管理器右键菜单「发送到 LocalLink」','Show Send to LocalLink in File Explorer'),shell);
+      background.closest('label').before(shellRow);
+      const syncMenu=async value=>{
+        shell.disabled=true;
+        try{shell.checked=await window.orbitAPI.invoke('ll-shell-menu',value);}
+        catch(error){shell.checked=value===false;window.Toast?.show('LocalLink',error.message,'error');}
+        finally{shell.disabled=false;}
+      };
+      shell.onchange=()=>syncMenu(shell.checked);void syncMenu();
+      const nativeRow=document.createElement('label'),native=box.cloneNode(false);
+      native.id='ll-native-sendto';native.disabled=false;nativeRow.className='ll-setting-row';
+      nativeRow.append(t('在 Windows「傳送到」中顯示收藏裝置','在 Windows「发送到」中显示收藏设备','Show favorites in Windows Send to'),native);
+      shellRow.after(nativeRow);
+      native.checked=window.orbitAPI.dbGetSetting('locallink.sendToFavorites',false);
+      native.onchange=async()=>{
+        native.disabled=true;
+        try{native.checked=await window.LocalLinkDevices.syncSendTo(native.checked);}
+        catch(error){native.checked=!native.checked;window.Toast?.show('LocalLink',error.message,'error');}
+        finally{native.disabled=false;}
+      };
+      void refresh();
     }
     const historyCard = content.querySelector('#ll-show-history')?.closest('section');
     if (historyCard) historyCard.after(behavior); else content.appendChild(behavior);
@@ -363,11 +396,36 @@ window.SettingsModal = {
       };
     } else if (tabName === 'appearance' && window.orbitAPI.dbGetSetting('locallink.transport','localsend')==='localsend') {
       const settings=state.settings;
-      const themes=[['dark',t('深色','深色','Dark')],['light',t('淺色','浅色','Light')],['system',t('跟隨系統','跟随系统','System')]];
-      content.innerHTML=`<h3 class="ll-settings-title">${t('外觀','外观','Appearance')}</h3><section class="ll-settings-card"><div class="ll-settings-card-head">${t('主題','主题','Theme')}</div><div class="ll-settings-card-body"><div class="ll-setting-row">${themes.map(([value,label])=>'<label><input type="radio" name="theme" value="'+value+'" '+(settings.theme===value?'checked':'')+'> '+label+'</label>').join('')}</div><div class="ll-setting-row" style="margin-top:20px"><label for="ll-custom-theme">${t('配色','配色','Color theme')}</label><select id="ll-custom-theme"><option value="">${t('標準','标准','Standard')}</option><option value="dark-purple">${t('深紫','深紫','Dark purple')}</option><option value="midnight">${t('午夜','午夜','Midnight')}</option><option value="sunset">${t('日落','日落','Sunset')}</option><option value="seasonal">${t('四季','四季','Seasonal')}</option><option value="nord">${t('北歐','北欧','Nord')}</option></select></div></div></section><section class="ll-settings-card"><div class="ll-settings-card-body"><label class="ll-setting-row">${t('文字大小','文字大小','Text size')}<select id="ll-font"><option value="Small">${t('小','小','Small')}</option><option value="Medium">${t('中','中','Medium')}</option><option value="Large">${t('大','大','Large')}</option></select></label><label class="ll-setting-row" style="margin-top:20px">${t('介面縮放','界面缩放','Interface scale')}<input id="ll-scale" type="range" min="80" max="150" step="5"><output id="ll-scale-value"></output></label><label class="ll-setting-row" style="margin-top:20px">${t('減少動態效果','减少动态效果','Reduce motion')}<input id="ll-reduce-motion" type="checkbox" role="switch" class="ll-switch"></label></div></section>`;
+      const themes=[['system',t('跟隨系統','跟随系统','System'),'monitor'],['light',t('淺色','浅色','Light'),'sun'],['dark',t('深色','深色','Dark'),'moon']];
+      const row=(title,description,control,id='')=>`<div class="ll-setting-row"><div><label ${id?'for="'+id+'"':''}>${title}</label><small>${description}</small></div>${control}</div>`;
+      const modes=themes.map(([value,label,icon])=>`<label><input type="radio" name="theme" value="${value}" ${settings.theme===value?'checked':''}><i data-lucide="${icon}"></i>${label}</label>`).join('');
+      content.innerHTML=`<h3 class="ll-settings-title">${t('外觀','外观','Appearance')}</h3>
+      <section class="ll-settings-card ll-appearance-group">
+       ${row(t('隱藏贊助按鈕','隐藏赞助按钮','Hide sponsor button'),t('僅隱藏標題列按鈕，「關於」仍可贊助','仅隐藏标题栏按钮，仍可在「关于」中赞助','Keep the option in About only'),'<input id="ll-hide-sponsor" type="checkbox" role="switch" class="ll-switch">','ll-hide-sponsor')}
+      </section>
+      <section class="ll-settings-card ll-appearance-group">
+       ${row(t('模式','模式','Mode'),t('選擇淺色或深色外觀','选择浅色或深色外观','Choose light or dark appearance'),'<div class="ll-theme-segments">'+modes+'</div>')}
+       ${row(t('配色','配色','Color theme'),t('自訂介面色彩','自定义界面色彩','Choose an interface palette'),`<select id="ll-custom-theme"><option value="">${t('標準','标准','Standard')}</option><option value="dark-purple">${t('深紫','深紫','Dark purple')}</option><option value="midnight">${t('午夜','午夜','Midnight')}</option><option value="sunset">${t('日落','日落','Sunset')}</option><option value="seasonal">${t('四季','四季','Seasonal')}</option><option value="nord">${t('北歐','北欧','Nord')}</option></select>`,'ll-custom-theme')}
+      </section>
+      <section class="ll-settings-card ll-appearance-group">
+       ${row(t('文字大小','文字大小','Text size'),t('調整閱讀字級','调整阅读字号','Adjust reading size'),`<select id="ll-font"><option value="Small">${t('小','小','Small')}</option><option value="Medium">${t('中','中','Medium')}</option><option value="Large">${t('大','大','Large')}</option></select>`,'ll-font')}
+       ${row(t('介面縮放','界面缩放','Interface scale'),t('縮放整個視窗的內容','缩放整个窗口的内容','Scale text and controls'),'<div class="ll-scale-control"><input id="ll-scale" type="range" min="80" max="150" step="5"><output id="ll-scale-value"></output></div>','ll-scale')}
+       ${row(t('減少動態效果','减少动态效果','Reduce motion'),t('減少移動和縮放動畫','减少移动和缩放动画','Limit movement and zoom effects'),'<input id="ll-reduce-motion" type="checkbox" role="switch" class="ll-switch">','ll-reduce-motion')}
+      </section>`;
+      for(const [id,key] of [['ll-hide-sponsor','locallink.hideSponsor']]){
+        const hide=content.querySelector('#'+id);
+        hide.checked=window.orbitAPI.dbGetSetting(key,false);
+        hide.onchange=()=>{
+          window.orbitAPI.dbSetSetting(key,hide.checked);
+          window.LocalLinkSupport?.paint();
+        };
+      }
       const update=(key,value)=>{const next={...window.store.getState().settings,[key]:value};window.store.setState({settings:next});window.Storage.set('settings',next);window.orbitAPI.dbSetSetting('settings',next);window.App?.applySettings(next);};
-      content.querySelectorAll('[name="theme"]').forEach(input=>input.onchange=()=>update('theme',input.value));
-      const custom=content.querySelector('#ll-custom-theme');custom.value=themes.some(([value])=>value===settings.theme)?'':settings.theme;custom.onchange=()=>update('theme',custom.value||'dark');
+      content.querySelectorAll('[name="theme"]').forEach(input=>input.onchange=()=>{custom.value='';custom.dispatchEvent(new Event('ll-sync'));update('theme',input.value);});
+      const custom=content.querySelector('#ll-custom-theme');custom.value=themes.some(([value])=>value===settings.theme)?'':settings.theme;custom.onchange=()=>{
+        content.querySelectorAll('[name="theme"]').forEach(input=>input.checked=!custom.value&&input.value==='dark');
+        update('theme',custom.value||'dark');
+      };
       const font=content.querySelector('#ll-font');font.value=settings.fontSize||'Medium';font.onchange=()=>update('fontSize',font.value);
       const scale=content.querySelector('#ll-scale');scale.value=settings.appZoom||100;content.querySelector('output').value=scale.value+'%';scale.oninput=()=>{content.querySelector('output').value=scale.value+'%';};scale.onchange=()=>update('appZoom',Number(scale.value));
       const motion=content.querySelector('#ll-reduce-motion');motion.checked=!!settings.reduceMotion;motion.onchange=()=>update('reduceMotion',motion.checked);
@@ -1322,9 +1380,24 @@ window.SettingsModal = {
       });
       content.querySelector('#net-bandwidth').addEventListener('change', function(e) { updateNetwork('netBandwidthLimit', parseInt(e.target.value, 10) || 0); });
     } else if (tabName === 'notifications' && window.orbitAPI.dbGetSetting('locallink.transport','localsend') === 'localsend') {
-      content.innerHTML=`<h3 class="ll-settings-title">${t('通知','通知','Notifications')}</h3><section class="ll-settings-card"><div class="ll-settings-card-body"><label class="ll-setting-row" for="ll-transfer-notifications">${t('傳輸結果通知','传输结果通知','Transfer result notifications')}<input id="ll-transfer-notifications" type="checkbox" role="switch" class="ll-switch"></label></div></section>`;
-      const input=content.querySelector('input');input.checked=window.orbitAPI.dbGetSetting('locallink.transferNotifications',true);
-      input.onchange=()=>window.orbitAPI.dbSetSetting('locallink.transferNotifications',input.checked);
+      content.innerHTML='<section class="ll-settings-card"><div class="ll-settings-card-head"></div><div class="ll-settings-card-body ll-notification-options"></div></section>';
+      content.querySelector('.ll-settings-card-head').textContent=t('通知','通知','Notifications');
+      const body=content.querySelector('.ll-notification-options');
+      for(const [id,key,label,initial] of [
+        ['ll-transfer-notifications','locallink.transferNotifications',t('應用程式內通知','应用内通知','In-app notifications'),true],
+        ['ll-notification-sound','locallink.notificationSound',t('通知提示音','通知提示音','Notification sound'),false],
+        ['ll-system-notifications','locallink.systemNotifications',t('背景傳輸系統通知','后台传输系统通知','System notifications for background transfers'),false]
+      ]){
+        const row=document.createElement('label'),box=document.createElement('input');
+        row.className='ll-setting-row';box.type='checkbox';box.className='ll-switch';box.id=id;box.setAttribute('role','switch');
+        box.checked=window.orbitAPI.dbGetSetting(key,initial);
+        box.onchange=()=>{
+          window.orbitAPI.dbSetSetting(key,box.checked);
+          if(id==='ll-transfer-notifications'&&!box.checked)window.Toast.clear();
+          if(id==='ll-notification-sound'&&box.checked)window.NotificationSound?.play({volume:45,type:'gentle'});
+        };
+        row.append(label,box);body.append(row);
+      }
     } else if (tabName === 'notifications') {
       var s = state.settings;
       var dndActive = s.notifyDnd;
@@ -1622,12 +1695,12 @@ window.SettingsModal = {
     } else if(tabName==='clipboard'){
       window.LocalClipboard.settings(content);
     } else if(tabName==='everything'){
-      content.innerHTML=`<h3 class="ll-settings-title">Everything</h3>
+      content.innerHTML=`<h3 class="ll-settings-title">${t('檔案搜尋','文件搜索','File search')}</h3>
         <section class="ll-settings-card"><div class="ll-settings-card-head">${t('索引','索引','Index')}</div><div class="ll-settings-card-body">
-        <label class="ll-setting-row">${t('使用 Everything 索引','使用 Everything 索引','Use the Everything index')}<input id="ll-use-index" type="checkbox"></label>
+        <label class="ll-setting-row">${t('使用 Everything 索引','使用 Everything 索引','Use the Everything index')}<input id="ll-use-index" class="ll-switch" role="switch" type="checkbox"></label>
         <p class="ll-settings-copy">${t('Windows x64 優先使用執行中的 Everything，也可啟用內建索引。關閉後改為按需掃描。','Windows x64 优先使用正在运行的 Everything，必要时启动内置索引。关闭后改为按需扫描。','Windows x64 uses a running Everything instance or starts the bundled index. Turn off to scan on demand.')}</p></div></section>
         <section class="ll-settings-card"><div class="ll-settings-card-head">${t('搜尋範圍','搜索范围','Search scope')}</div><div class="ll-settings-card-body">
-        <label class="ll-setting-row">${t('在所有磁碟機中搜尋','在所有驱动器中搜索','Search all drives')}<input type="checkbox" id="ll-all-drives"></label>
+        <label class="ll-setting-row">${t('在所有磁碟機中搜尋','在所有驱动器中搜索','Search all drives')}<input type="checkbox" id="ll-all-drives" class="ll-switch" role="switch"></label>
         <div class="ll-setting-row ll-folder-choice"><span id="ll-scope-folder" class="selectable"></span><button id="ll-pick-scope">${t('選擇資料夾','选择文件夹','Choose folder')}</button></div></div></section>`;
       const api=window.orbitAPI,index=content.querySelector('#ll-use-index'),all=content.querySelector('#ll-all-drives');
       index.checked=api.dbGetSetting('search.useIndex',true);
@@ -1645,20 +1718,24 @@ window.SettingsModal = {
         api.dbSetSetting('search.allDrives',all.checked);show();
       };
     } else if(tabName==='agent'){
-      content.innerHTML=`<h3 class="ll-settings-title">MCP</h3>
-        <section class="ll-settings-card"><div class="ll-settings-card-head">${t('讀取權限','读取权限','Read permissions')}</div>
-        <div class="ll-settings-card-body"><label class="ll-setting-row">${t('啟用 MCP 存取','启用 MCP 访问','Enable MCP access')}<input id="ll-mcp-enabled" type="checkbox"></label>
+      content.innerHTML=`<h3 class="ll-settings-title">${t('AI 存取','AI 访问','AI access')}</h3>
+        <section class="ll-settings-card"><div class="ll-settings-card-head">MCP · CLI</div>
+        <div class="ll-settings-card-body"><label class="ll-setting-row">${t('允許 MCP 和 CLI 存取','允许 MCP 和 CLI 访问','Allow MCP and CLI access')}<input id="ll-mcp-enabled" class="ll-switch" role="switch" type="checkbox"></label>
         <p class="ll-settings-copy">${t('右鍵點選收件可單獨授權，也可在裝置詳情中授權該裝置已驗證的收件。','右键点击收到的消息或文件可单独授权，也可在设备详情中授权该设备已验证的收件。','Right-click a received item to grant access, or authorize authenticated items from a device in its details.')}</p>
-        <label class="ll-setting-row">${t('允許讀取附件內容','允许读取附件内容','Allow reading attachment contents')}<input id="ll-mcp-attachments" type="checkbox"></label>
+        <p id="ll-agent-summary" class="ll-settings-copy"></p>
+        </div></section>
+        <div id="ll-agent-options" hidden>
+        <section class="ll-settings-card"><div class="ll-settings-card-head">${t('收件權限','收件权限','Inbox permissions')}</div><div class="ll-settings-card-body">
+        <label class="ll-setting-row">${t('允許讀取附件內容','允许读取附件内容','Allow reading attachment contents')}<input id="ll-mcp-attachments" class="ll-switch" role="switch" type="checkbox"></label>
         <p class="ll-settings-copy">${t('支援圖片與文字檔，每個附件上限 8 MiB。關閉後仍可查看已授權的檔名與大小。','支持图片和文本文件，每个附件上限 8 MiB。关闭后仍可查看已授权的文件名和大小。','Supports images and text files up to 8 MiB each. File names and sizes remain available for authorized items.')}</p></div></section>
         <section class="ll-settings-card"><div class="ll-settings-card-head">${t('本機檔案搜尋','本机文件搜索','Local file search')}</div><div class="ll-settings-card-body">
-        <label class="ll-setting-row">${t('MCP 搜尋與傳送範圍','MCP 搜索与发送范围','MCP search and send scope')}<select id="ll-search-grant"><option value="off">${t('不允許','不允许','Off')}</option><option value="folder">${t('指定資料夾','指定文件夹','Selected folder')}</option><option value="all">${t('整台電腦','整台电脑','Entire computer')}</option></select></label>
+        <label class="ll-setting-row">${t('搜尋與傳送範圍','搜索与发送范围','Search and send scope')}<select id="ll-search-grant"><option value="off">${t('不允許','不允许','Off')}</option><option value="folder">${t('指定資料夾','指定文件夹','Selected folder')}</option><option value="all">${t('整台電腦','整台电脑','Entire computer')}</option></select></label>
         <div class="ll-setting-row ll-folder-choice"><span id="ll-search-root" class="selectable"></span><button id="ll-agent-folder">${t('選擇資料夾','选择文件夹','Choose folder')}</button></div>
-        <p class="ll-settings-copy">${t('MCP 可直接將此範圍內的檔案傳送到在線的已配對裝置，接收端依自己的設定處理。','MCP 可直接将此范围内的文件发送到在线的已配对设备，接收端按自己的设置处理。','MCP can send files in this scope directly to online paired devices. Each receiver applies its own acceptance settings.')}</p>
+        <p class="ll-settings-copy">${t('MCP 和 CLI 可直接將此範圍內的檔案傳送到在線的已配對裝置，接收端依自己的設定處理。','MCP 和 CLI 可直接将此范围内的文件发送到在线的已配对设备，接收端按自己的设置处理。','MCP and CLI can send files in this scope directly to online paired devices. Each receiver applies its own acceptance settings.')}</p>
         </div></section>
-        <section class="ll-settings-card"><div class="ll-settings-card-head">${t('用戶端設定','客户端配置','Client configuration')}</div><div class="ll-settings-card-body">
+        <section class="ll-settings-card"><div class="ll-settings-card-head">${t('MCP 用戶端設定','MCP 客户端配置','MCP client configuration')}</div><div class="ll-settings-card-body">
         <div class="ll-setting-row ll-mcp-config-line"><p class="ll-settings-copy">${t('將 JSON 設定貼到支援 stdio 的本機 MCP 用戶端。','将 JSON 配置粘贴到支持 stdio 的本机 MCP 客户端。','Paste the JSON configuration into a local MCP client that supports stdio.')}</p>
-        <span role="status"></span><button type="button" id="ll-mcp-copy">${t('複製配置','复制配置','Copy configuration')}</button></div></div></section>`;
+        <span role="status"></span><button type="button" id="ll-mcp-copy">${t('複製配置','复制配置','Copy configuration')}</button></div></div></section></div>`;
       const enabled=content.querySelector('#ll-mcp-enabled'), attachments=content.querySelector('#ll-mcp-attachments');
       enabled.checked=window.orbitAPI.dbGetSetting('agent.enabled',false);
       attachments.checked=window.orbitAPI.dbGetSetting('agent.attachments',true);
@@ -1672,13 +1749,18 @@ window.SettingsModal = {
       const api=window.orbitAPI;
       const refreshScope=()=>{
         searchGrant.value=api.dbGetSetting('agent.search',true)?((!api.dbGetSetting('search.folder','')||api.dbGetSetting('agent.searchAll',false))?'all':'folder'):'off';
+        const summary=content.querySelector('#ll-agent-summary');
+        summary.hidden=enabled.checked;
+        summary.textContent=t('開啟後的搜尋與傳送範圍：','开启后的搜索与发送范围：','Search and send scope when enabled: ')+searchGrant.selectedOptions[0].textContent;
+        content.querySelector('#ll-agent-options').hidden=!enabled.checked;
         searchGrant.disabled=!enabled.checked;
+        searchGrant.dispatchEvent(new Event('ll-sync'));
         rootLabel.parentElement.hidden=searchGrant.disabled||searchGrant.value!=='folder';
         rootLabel.textContent=api.dbGetSetting('search.folder','')||t('未選擇資料夾','未选择文件夹','No folder selected');
       };
       refreshScope();enabled.addEventListener('change',refreshScope);
       async function applyScope(choice){
-        if(choice==='folder' && !await api.invoke('locallink-search-folder','agent'))choice='all';
+        if(choice==='folder' && !await api.invoke('locallink-search-folder','agent'))return refreshScope();
         api.dbSetSetting('agent.searchAll',choice==='all');
         api.dbSetSetting('agent.search',choice!=='off');
         refreshScope();
@@ -1952,21 +2034,12 @@ window.SettingsModal = {
           var wantNewLook = e.target.checked;
           e.target.checked = !wantNewLook;
 
-          // ⚠ A restart ends a call, and the dialog is the only place that can say
-          // so. `CallManager.activeCall` is set on every call start — outgoing,
-          // incoming, 1:1 and group, and a call that is still RINGING — and cleared
-          // in the single cleanup(), so it is the one honest signal for this. The
-          // confirm turns red when it applies, because the consequence is no longer
-          // just a restart.
-          var inCall = !!(window.CallManager && window.CallManager.activeCall);
-
           window.ConfirmModal.show({
             title: wantNewLook ? 'Switch to the new look?' : 'Switch back to the original look?',
-            message: 'LocalLink will close and reopen to apply it. Nothing else changes — your messages, accounts and settings are untouched.'
-              + (inCall ? ' You are in a call right now, and restarting will end it.' : ''),
-            confirmText: inCall ? 'End call and restart' : 'Restart now',
+            message: 'LocalLink will close and reopen to apply it. Nothing else changes — your messages, accounts and settings are untouched.',
+            confirmText: 'Restart now',
             cancelText: 'Not now',
-            danger: inCall,
+            danger: false,
             onConfirm: function() {
               if (window.OrbitRedesign) window.OrbitRedesign.commitLook(wantNewLook);
             }
@@ -2623,34 +2696,25 @@ window.SettingsModal = {
         <section class="ll-settings-card"><div class="ll-settings-card-head"><i data-lucide="package"></i>${t('版本資訊','版本信息','Build information')}</div>
           <div class="ll-settings-card-body"><dl class="ll-about-facts"><div><dt>${t('更新渠道','更新渠道','Updates')}</dt><dd>GitHub · MostimaJK/LocalLink</dd></div><div><dt>${t('檔案傳輸','文件传输','File transfer')}</dt><dd>LocalSend ${t('協定','协议','protocol')}</dd></div></dl>
           <div id="ll-last-update" hidden></div>
-          <label class="ll-setting-row" style="margin-top:20px">${t('啟動後檢查更新','启动后检查更新','Check for updates after startup')}<input type="checkbox" role="switch" id="ll-auto-update"></label>
-          <div class="ll-file-actions" style="margin-top:20px"><button class="ll-action-button" id="settings-btn-check-update">${t('檢查更新','检查更新','Check for updates')}</button></div></div>
+          <label class="ll-setting-row" style="margin-top:20px">${t('啟動後檢查更新','启动后检查更新','Check for updates after startup')}<input type="checkbox" role="switch" id="ll-auto-update" class="ll-switch"></label>
+          <div class="ll-file-actions" style="margin-top:20px"><button class="ll-action-button" id="settings-btn-check-update"><i data-lucide="refresh-cw"></i><span>${t('檢查更新','检查更新','Check for updates')}</span></button></div></div>
 
         </section>`;
       window.UpdateNotice.lastAttempt(content.querySelector('#ll-last-update'));
+      window.LocalLinkSupport?.support(content.querySelector('#settings-btn-check-update').parentElement);
       const autoUpdate=content.querySelector('#ll-auto-update');
-      autoUpdate.checked=window.orbitAPI.dbGetSetting('locallink.updateCheck',false);
-      autoUpdate.onchange=()=>window.orbitAPI.dbSetSetting('locallink.updateCheck',autoUpdate.checked);
+      autoUpdate.checked=window.orbitAPI.dbGetSetting('locallink.updateCheck',true);
+      autoUpdate.onchange=()=>{window.orbitAPI.dbSetSetting('locallink.updateCheck',autoUpdate.checked);window.UpdateNotice.refresh();};
       content.querySelector('#settings-btn-check-update').onclick=async event=>{
         const button=event.currentTarget;button.disabled=true;
-        button.textContent=t('正在檢查…','正在检查…','Checking…');
+        button.querySelector('span').textContent=t('正在檢查…','正在检查…','Checking…');
         try {await window.UpdateNotice.checkManual();} finally {
-          button.disabled=false;button.textContent=t('檢查更新','检查更新','Check for updates');
+          button.disabled=false;button.querySelector('span').textContent=t('檢查更新','检查更新','Check for updates');
         }
       };
 
     } else {
       content.innerHTML = '<h3 style="font-family:var(--font-display);font-size:24px;margin-bottom:24px;">' + tabName + '</h3><p style="color:var(--text-muted);">Coming soon...</p>';
-    }
-    if(tabName==='network') {
-      const section=document.createElement('section');section.className='ll-settings-card';
-      section.innerHTML=`<div class="ll-settings-card-head">${t('進階連線選項','高级连接选项','Advanced connection options')}</div><div class="ll-settings-card-body">
-        <div class="ll-setting-row"><label for="transport-mode">${t('傳輸協定','传输协议','Transport')}</label><select class="ll-field" id="transport-mode"><option value="localsend">LocalSend</option><option value="orbit">${t('舊版連線（支援通話）','旧版连接（支持通话）','Legacy connection (calls)')}</option></select></div>
-        <p class="ll-settings-copy" style="margin:12px 0 0">${t('變更後重新啟動生效','更改后重启生效','Restart to apply changes')}</p><p id="transport-save-msg" class="ll-settings-copy" role="status"></p>
-      </div>`;
-      content.appendChild(section);
-      const select=section.querySelector('select');select.value=window.orbitAPI.dbGetSetting('locallink.transport','localsend');
-      select.onchange=event=>{window.orbitAPI.dbSetSetting('locallink.transport',event.target.value);section.querySelector('#transport-save-msg').textContent=t('已儲存，重新啟動後生效','已保存，重启后生效','Saved. Restart to apply.');};
     }
     window.lucide.createIcons({root:content});
 

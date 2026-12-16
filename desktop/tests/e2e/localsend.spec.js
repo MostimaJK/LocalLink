@@ -100,7 +100,7 @@ test('settings localize controls, show retained content directly, and use LocalL
  try{
   await page.locator('#btn-nav-settings').click();
   await expect(page.locator('#settings-content')).toContainText('裝置名稱');
-  await expect(page.locator('#transport-mode')).toHaveCount(1);
+  await expect(page.locator('#transport-mode')).toHaveCount(0);
   await expect(page.locator('#settings-content')).not.toContainText('Language /');
   await page.screenshot({path:screen('settings-device-refined')});
   await page.locator('#input-username').fill('未保存的设备名');
@@ -112,11 +112,6 @@ test('settings localize controls, show retained content directly, and use LocalL
   await chooseSetting(page,'interface-language','zh-Hant');
   await page.locator('.settings-tab[data-tab="account"]').click();
   await expect(page.locator('#settings-content')).toContainText('接收與儲存');
-  await expect(page.locator('#transport-mode')).toHaveValue('localsend');
-  await chooseSetting(page,'transport-mode','orbit');
-  await expect(page.locator('#transport-save-msg')).toContainText('重新啟動');
-  expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('locallink.transport'))).toBe('orbit');
-  await chooseSetting(page,'transport-mode','localsend');
   await page.locator('.settings-tab[data-tab="about"]').click();
   await expect(page.locator('.ll-about-brand')).toContainText('LocalLink');
   await expect(page.locator('#settings-content pre')).not.toBeVisible();

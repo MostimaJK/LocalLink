@@ -8,12 +8,33 @@ window.UpdateNotice = {
   _openExternal(url) { return window.orbitAPI.openExternal(url); },
   init() {
     if(!this._checkedAttempt){this._checkedAttempt=true;this.lastAttempt();}
-    // Opt-in, delayed, throttled; never competes with the first render.
-    if (!window.orbitAPI.dbGetSetting('locallink.updateCheck', false)) return;
-    setTimeout(() => this._engine().checkThrottled().then(result => {
-      if (result.ok && result.hasUpdate) window.Toast.show('LocalLink',
-        this._t('有新版本，請至設定 → 關於查看。','有新版本，请到设置 → 关于查看。','An update is available in Settings → About.'), 'info');
-    }), 10000);
+    if(!this._timer)this.schedule(15000);
+  },
+  schedule(delay){
+    clearTimeout(this._timer);
+    this._timer=setTimeout(()=>this.refresh(),delay);
+  },
+  enabled(){return window.orbitAPI.dbGetSetting('locallink.updateCheck',true);},
+  showVersion(version){
+    const api=window.orbitAPI;
+    this.available=this.enabled() && version && api.dbGetSetting('ll.ignore','')!==version &&
+      (api.dbGetSetting('ll.later','')!==version||Date.now()>=api.dbGetSetting('ll.until',0)) ? version : '';
+    window.LocalLinkSupport?.paint();
+  },
+  async refresh(){
+    if(!this.enabled()){this.showVersion('');return;}
+    const api=window.orbitAPI,now=Date.now(),day=86400000;
+    let cache=api.dbGetSetting('ll.dailyUpdate',{});
+    if(cache.current!==api.getAppVersion()||!(cache.at<=now&&now-cache.at<day)){
+      cache={at:now,current:api.getAppVersion(),version:''};
+      try{
+        const result=await this._engine().checkThrottled({force:true});
+        if(result.ok&&result.hasUpdate)cache.version=result.latest;
+      }catch{}
+      api.dbSetSetting('ll.dailyUpdate',cache);
+    }
+    this.showVersion(cache.version);
+    this.schedule(Math.max(1000,cache.at+day-Date.now()));
   },
   async lastAttempt(container){
     if(window.orbitAPI.platform!=='win32')return;
@@ -57,6 +78,7 @@ window.UpdateNotice = {
     this._checking = true;
     try {
       const result = await this._engine().checkThrottled({...opts, force:true});
+      this.showVersion(result.ok&&result.hasUpdate?result.latest:'');
       if (!result.ok) window.Toast.show('LocalLink', this._t(
         '無法讀取 GitHub 更新。請檢查網路，並確認發行版本公開。',
         '无法读取 GitHub 更新。请检查网络，并确认发行版本公开。',
@@ -94,6 +116,8 @@ window.UpdateNotice = {
       <p id="update-download-status" role="status" aria-live="polite"></p>
       <progress id="update-download-bar" max="100" value="0" hidden style="width:100%"></progress>
       <div class="ll-file-actions" style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px">
+        <button class="ll-action-button" id="ll-ignore">${t('忽略此版本','忽略此版本','Skip version')}</button>
+        <button class="ll-action-button" id="ll-later">${t('稍後提醒','稍后提醒','Remind later')}</button>
         <button class="ll-action-button" id="update-modal-notes">${t('發行說明','发行说明','Release notes')}</button>
         <button class="ll-action-button" id="update-reveal-file" hidden>${t('開啟資料夾','打开文件夹','Open folder')}</button>
         <button class="ll-action-button" id="update-open-file" hidden>${t('更新並重新啟動','更新并重启','Update and restart')}</button>
@@ -101,6 +125,13 @@ window.UpdateNotice = {
       </div></section>`;
     document.body.appendChild(overlay); this._modal = overlay;
     const find = id => overlay.querySelector('#'+id);
+    for(const id of ['ll-ignore','ll-later'])find(id).onclick=()=>{
+      if(this._busy)return;
+      const api=window.orbitAPI;
+      api.dbSetSetting(id==='ll-ignore'?'ll.ignore':'ll.later',result.latest);
+      if(id==='ll-later')api.dbSetSetting('ll.until',Date.now()+86400000);
+      this.showVersion('');this.closeModal();
+    };
     find('update-modal-close').onclick = () => this.closeModal();
     this._key = event => { if (event.key === 'Escape') this.closeModal(); };
     document.addEventListener('keydown', this._key);

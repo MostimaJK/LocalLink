@@ -3,10 +3,10 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const fs = require('fs');
 const os = require('os');
-const tcpNet = require('net');
+
 const crypto = require('crypto');
 const dlog = require('./src/js/log');
-const { exec } = require('child_process');
+
 const uuidv4 = () => crypto.randomUUID();
 // Keep the existing development data and identity when productName changes.
 if(!process.argv.some(arg=>arg.startsWith('--user-data-dir'))){
@@ -14,56 +14,43 @@ if(!process.argv.some(arg=>arg.startsWith('--user-data-dir'))){
 }
 
 
-// BAT launches share the development profile and its Chromium caches.
-if (!app.isPackaged) {
-  if (!app.requestSingleInstanceLock()) {
+const sendTo=require('./lib/sendto.cjs');
+const startupSelection=sendTo.selection(process.platform==='win32'?process.argv:[]);
+const shellFiles=new Map();
+let shellReady=false,shellTimer;
+function enqueueShell({files=[],peer='',file}={}){
+  for(const item of file?[file]:files){
+    if(typeof item!=='string'||!/^[a-z]:[\\/]/i.test(item))continue;
+    if(!shellFiles.has(peer))shellFiles.set(peer,new Set());
+    shellFiles.get(peer).add(item);
+  }
+  if(!shellReady||!shellFiles.size)return;
+  clearTimeout(shellTimer);
+  shellTimer=setTimeout(()=>{
+    if(!mainWindow||mainWindow.isDestroyed()||!shellReady)return;
+    for(const [peer,paths] of shellFiles)mainWindow.webContents.send('ll-shell-files',{paths:[...paths],peer});
+    shellFiles.clear();
+  },300);
+}
+enqueueShell(startupSelection);
+function claimInstance(){
+  if (!app.requestSingleInstanceLock(startupSelection)) {
     app.exit(0);
     return;
   }
-  app.on('second-instance', () => {
+  app.on('second-instance', (_,args,cwd,data) => {
+    enqueueShell(data);
+    if(args?.includes('--locallink-start-in-tray'))return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.show();
     mainWindow.focus();
   });
+  return true;
 }
+const restarting=process.argv.some(a=>a.startsWith('--locallink-parent=')||a.startsWith('--locallink-update-id='));
+if((!app.isPackaged||process.platform==='win32')&&!restarting&&!claimInstance())return;
 
-function tryAddFirewallRule() {
-  if (process.platform !== 'win32') return;
-  const ruleName = 'Orbit P2P Discovery (UDP 45678)';
-  exec('netsh advfirewall firewall show rule name="' + ruleName + '"', function(err, stdout) {
-    if (err || !stdout.includes(ruleName)) {
-      exec('netsh advfirewall firewall add rule name="' + ruleName + '" dir=in protocol=udp localport=45678 action=allow program="' + process.execPath.replace(/\\/g, '\\\\') + '"', function(addErr) {
-        if (addErr) {
-          dlog('[Firewall] Could not add rule (not running as admin). Run this to enable LAN discovery:');
-          dlog('[Firewall]   netsh advfirewall firewall add rule name="Orbit P2P Discovery" dir=in protocol=udp localport=45678 action=allow program="' + process.execPath + '"');
-        } else {
-          dlog('[Firewall] Added inbound rule for UDP 45678');
-        }
-      });
-    }
-  });
-}
-
-function getLocalIPv4() {
-  const interfaces = os.networkInterfaces();
-  for (const name of Object.keys(interfaces)) {
-    const iface = interfaces[name];
-    if (!iface) continue;
-    for (const addr of iface) {
-      if (addr.family === 'IPv4' && !addr.internal) {
-        return addr.address;
-      }
-    }
-  }
-  return null;
-}
-
-// Ordered list of candidate IPv4 addresses for QR pairing.
-// Unlike getLocalIPv4() this returns ALL of them, because a QR has no UDP source
-// address to fall back on — the peer has to try candidates until one connects.
-// Only here (not in the renderer) do we know interface names, so this is where
-// virtual adapters get deprioritized and real LAN adapters get promoted.
 var VIRTUAL_IFACE_RE = /docker|vethernet|wsl|vmware|virtualbox|hyper-v|hyperv|loopback|vpn|tailscale|zerotier|^utun|^tun\d|^tap\d|^br-|^virbr|^veth/i;
 var PHYSICAL_IFACE_RE = /wi-?fi|wlan|wireless|ethernet|^eth\d|^en\d|^enp|^eno|^wlp/i;
 
@@ -91,134 +78,8 @@ function getLocalIPv4s() {
   return preferred.concat(rest);
 }
 
-function scanBatch(socketMgr, subnet, localIp, start, end, onDone) {
-  var remaining = [];
-  for (var i = start; i <= end; i++) {
-    var ip = subnet + i;
-    if (ip !== localIp) remaining.push(ip);
-  }
-  if (remaining.length === 0) { if (onDone) onDone(); return; }
-
-  var completed = 0;
-  var total = remaining.length;
-
-  remaining.forEach(function(ip) {
-    var s = new tcpNet.Socket();
-    var settled = false;
-
-    function finish() {
-      if (settled) return;
-      settled = true;
-      completed++;
-      if (completed === total && onDone) onDone();
-    }
-
-    var scanPort = socketMgr ? socketMgr.TCP_PORT : 46000;
-    s.connect(scanPort, ip, function() {
-      // Dedup: skip if already connected to this IP
-      for (var entry of socketMgr.connections.values()) {
-        if (entry.remoteAddress === ip) {
-          s.destroy();
-          finish();
-          return;
-        }
-      }
-      dlog('[LAN-Scan] Found peer at ' + ip);
-      socketMgr.setupSocket(s, null);
-      socketMgr.sendBeacon(s);
-      finish();
-    });
-
-    s.on('error', function() {
-      s.destroy();
-      finish();
-    });
-
-    setTimeout(function() {
-      s.destroy();
-      finish();
-    }, 800);
-  });
-}
-
-function startLanScan(socketMgr) {
-  if (!socketMgr) return;
-  var localIp = getLocalIPv4();
-  if (!localIp) return;
-  var parts = localIp.split('.');
-  var subnet = parts[0] + '.' + parts[1] + '.' + parts[2] + '.';
-
-  function scanAll() {
-    scanBatch(socketMgr, subnet, localIp, 1, 254, function() {
-      dlog('[LAN-Scan] Full scan complete');
-    });
-  }
-
-  dlog('[LAN-Scan] Scanning ' + subnet + '1-254 for Orbit peers...');
-  scanAll();
-  if (_lanScanTimer) clearInterval(_lanScanTimer);
-  _lanScanTimer = setInterval(scanAll, 60000);
-}
-
-let _lanScanTimer = null;
-let _networkMonitorTimer = null;
-let _lastLocalIP = null;
-
-function startNetworkMonitor() {
-  _lastLocalIP = getLocalIPv4();
-  if (_networkMonitorTimer) clearInterval(_networkMonitorTimer);
-  _networkMonitorTimer = setInterval(() => {
-    var currentIP = getLocalIPv4();
-    if (currentIP && currentIP !== _lastLocalIP) {
-      dlog('[Network] IP changed from', _lastLocalIP, 'to', currentIP, '— restarting network');
-      _lastLocalIP = currentIP;
-      // Restart LAN scan with new subnet
-      if (_lanScanTimer) {
-        clearInterval(_lanScanTimer);
-        _lanScanTimer = null;
-      }
-      startLanScan(socketInstance);
-      // Restart discovery beacon interval by recreating discovery
-      if (discoveryInstance) {
-        var oldIdentity = currentIdentity;
-        discoveryInstance.stop();
-        discoveryInstance = createDiscovery(() => currentIdentity, (peer) => {
-          // Re-register the same callback
-          dlog('[AutoConnect] Peer discovered:', peer.username, peer.userId, 'at IP', peer.ip);
-          if (mainWindow) mainWindow.webContents.send('peer-found', peer);
-          if (socketInstance && peer.userId && peer.ip) {
-            var alreadyConnected = socketInstance.connections.has(peer.userId) ||
-              socketInstance._pendingConnects.has(peer.userId);
-            if (alreadyConnected) return;
-            dlog('[AutoConnect] Initiating TCP connect to', peer.userId, peer.ip + ':' + (peer.tcpPort || 46000));
-            socketInstance.connectToPeer(peer.userId, peer.ip, peer.tcpPort || 46000).catch(function(err) {
-              console.error('[AutoConnect] Connection to', peer.userId, 'failed:', err && err.message);
-            });
-          }
-        });
-        if (socketInstance && socketInstance.TCP_PORT) {
-          discoveryInstance.TCP_PORT = socketInstance.TCP_PORT;
-        }
-        discoveryInstance.onPeerGone = function(peerId) {
-          dlog('[AutoConnect] Peer gone:', peerId);
-          if (mainWindow) mainWindow.webContents.send('peer-gone', peerId);
-        };
-        discoveryInstance.onAnyBeacon = (peer) => {
-          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('locallink-lan-seen', peer);
-          _tryAutoConnect(peer);
-        };
-        discoveryInstance.start();
-      }
-    }
-  }, 10000);
-}
-
 const Store = require('electron-store');
 // Defer legacy transport modules until that transport is selected.
-function createDiscovery(...args){
-  const Discovery=require('./src/js/network/discovery');
-  return new Discovery(...args);
-}
 const OrbitDatabase = require('./src/js/database/database');
 
 const persistentStore = new Store();
@@ -236,9 +97,7 @@ function rememberReceived(row){
   }
 }
 let globalDb = null;
-let discoveryInstance = null;
-let socketInstance = null;
-let transferInstance = null;
+
 let currentIdentity = null;
 let localSendInstance = null;
 let localSendStarting = null;
@@ -264,56 +123,6 @@ let tray = null;
 let isQuitting = false;
 let tempDirPath = null;
 // E2EE key material is owned by desktop/e2ee.js (see the e2ee instance below).
-const _autoConnectLastAttempt = new Map(); // peerId -> timestamp of last TCP attempt
-const AUTO_CONNECT_THROTTLE = 30000; // Don't retry same peer more than once per 30s
-
-// Throttled auto-connect: retries TCP on every beacon if not already connected
-function _tryAutoConnect(peer) {
-  if (!socketInstance) {
-    dlog('[AutoConnect] SKIP: socketInstance not ready');
-    return;
-  }
-  if (!peer.userId) {
-    dlog('[AutoConnect] SKIP: peer.userId missing', JSON.stringify(peer));
-    return;
-  }
-  if (!peer.ip) {
-    dlog('[AutoConnect] SKIP: peer.ip missing for', peer.userId);
-    return;
-  }
-  var alreadyConnected = socketInstance.connections.has(peer.userId) ||
-    socketInstance._pendingConnects.has(peer.userId);
-  if (alreadyConnected) {
-    _autoConnectLastAttempt.delete(peer.userId);
-    return;
-  }
-  var last = _autoConnectLastAttempt.get(peer.userId) || 0;
-  if (Date.now() - last < AUTO_CONNECT_THROTTLE) {
-    dlog('[AutoConnect] THROTTLED: skipping', peer.userId, 'last attempt was', (Date.now() - last) + 'ms ago');
-    return;
-  }
-  _autoConnectLastAttempt.set(peer.userId, Date.now());
-  dlog('[AutoConnect] Retry TCP to', peer.userId, peer.ip + ':' + (peer.tcpPort || 46000));
-  socketInstance.connectToPeer(peer.userId, peer.ip, peer.tcpPort || 46000).then(function() {
-    dlog('[AutoConnect] Connected to', peer.userId);
-    _autoConnectLastAttempt.delete(peer.userId);
-    // Immediately update peer status in UI (don't wait for remote's response beacon)
-    if (mainWindow) {
-      mainWindow.webContents.send('peer-found', {
-        userId: peer.userId,
-        username: peer.username || peer.userId,
-        avatar: peer.avatar || null,
-        status: 'online',
-        ip: peer.ip,
-        tcpPort: peer.tcpPort || 46000,
-        lastSeen: Date.now()
-      });
-    }
-  }).catch(function(err) {
-    console.error('[AutoConnect] Retry failed for', peer.userId, ':', err && err.message);
-  });
-}
-
 // ── E2EE helpers (Node crypto) ──────────────────────────────────────────────
 //
 // UNIFIED SCHEME — desktop now speaks the same scheme as mobile:
@@ -343,18 +152,21 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const privileges=require('./lib/windows-privileges');
+const trayFlag='--locallink-start-in-tray';
+const startInTray=process.platform==='win32'&&process.argv.includes(trayFlag);
 const adminPreference='locallink.adminOnLaunch';
 app.whenReady().then(async () => {
   if(process.platform==='win32'&&app.isPackaged){
     const parentArg=process.argv.find(arg=>arg.startsWith('--locallink-parent='));
     if(parentArg){
       try{await privileges.waitForParent(parentArg.split('=')[1]);}catch{dialog.showErrorBox('LocalLink','上一个 LocalLink 进程未能正常完成重启。请完全退出旧窗口后再打开应用。');app.quit();return;}
-    }else if(persistentStore.get(adminPreference,false)&&!process.argv.some(arg=>arg.startsWith('--locallink-update-id='))){
+    }else if(!startInTray&&!startupSelection.files.length&&persistentStore.get(adminPreference,false)&&!process.argv.some(arg=>arg.startsWith('--locallink-update-id='))){
       try{
         if(!await privileges.elevated()){await privileges.restartElevated(app);app.quit();return;}
       }catch(error){console.warn('Administrator startup declined or unavailable:',error.code);}
     }
   }
+  if(restarting&&process.platform==='win32'&&!claimInstance())return;
   // Windows App User Model ID — tells the taskbar to group this as "Orbit" instead of "Electron"
   if (process.platform === 'win32') app.setAppUserModelId('com.orbit.desktop');
 
@@ -588,11 +400,43 @@ app.whenReady().then(async () => {
 
   // Init DB
   globalDb = new OrbitDatabase(app.getPath('userData'));
+  require('./lib/support.cjs')({app,ipcMain,shell},()=>mainWindow);
+  if(globalDb.getSetting('locallink.transport')!=='localsend')globalDb.setSetting('locallink.transport','localsend');
   ipcMain.handle('ll-login-start', (event,enabled)=>{
     if(process.platform!=='win32'||event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw Error('Unsupported request');
     const options={path:process.env.PORTABLE_EXECUTABLE_FILE||process.execPath,args:app.isPackaged?[]:[app.getAppPath()]};
-    if(typeof enabled==='boolean')app.setLoginItemSettings({...options,name:'LocalLink',openAtLogin:enabled});
-    return app.getLoginItemSettings(options).openAtLogin;
+    const hidden={...options,args:[...options.args,trayFlag]};
+    if(typeof enabled?.login==='boolean'&&typeof enabled.tray==='boolean'){
+      app.setLoginItemSettings({...(enabled.tray?hidden:options),name:'LocalLink',openAtLogin:enabled.login});
+    }
+    const normal=app.getLoginItemSettings(options);
+    const entry=normal.launchItems?.find(i=>i.name==='LocalLink'&&i.scope==='user'&&
+      path.resolve(i.path).toLowerCase()===path.resolve(options.path).toLowerCase()&&
+      [options,hidden].some(o=>JSON.stringify(o.args)===JSON.stringify(i.args)));
+    if(entry)return {login:entry.enabled,tray:entry.enabled&&entry.args.includes(trayFlag),...(!entry.enabled?{blocked:true}:{})};
+    const tray=app.getLoginItemSettings(hidden).openAtLogin;
+    return {login:tray||normal.openAtLogin,tray};
+  });
+  ipcMain.handle('ll-sendto-sync',(event,{enabled,peers})=>{
+    if(process.platform!=='win32'||event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw Error('Unsupported request');
+    const key='locallink.sendToFavorites';
+    const active=enabled??globalDb.getSetting(key,false);
+    if(active||enabled===false)sendTo.sync({
+      dir:path.join(app.getPath('appData'),'Microsoft','Windows','SendTo'),
+      shell,exe:process.env.PORTABLE_EXECUTABLE_FILE||process.execPath,
+      appPath:app.isPackaged?null:app.getAppPath(),peers,enabled:active,
+      other:llText('選擇裝置','选择设备','Choose device')
+    });
+    if(typeof enabled==='boolean')globalDb.setSetting(key,enabled);
+    return active;
+  });
+  ipcMain.handle('ll-shell-menu',async(event,enabled)=>{
+    if(process.platform!=='win32'||event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw Error('Unsupported request');
+    return require('./lib/explorer-menu.cjs')(app,enabled,llText('傳送至 LocalLink…','发送到 LocalLink…','Send to LocalLink…'));
+  });
+  ipcMain.on('ll-shell-ready',event=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)return;
+    shellReady=true;enqueueShell();
   });
   const clips=require('./lib/clipboard-manager')(globalDb,()=>mainWindow,()=>localSendInstance);
   staging=new StagingRegistry(globalDb.db);
@@ -656,11 +500,6 @@ app.whenReady().then(async () => {
 
   // Periodic temp dir cleanup for orphaned files (every hour)
   setInterval(() => {
-    // Resumable-transfer TTL: drop transfer_state rows + partial files older
-    // than 24h (updatedAt). Runs regardless of privacy mode.
-    if (transferInstance && transferInstance.sweepStaleTransfers) {
-      transferInstance.sweepStaleTransfers(24 * 60 * 60 * 1000);
-    }
     if (globalDb && tempDirPath && fs.existsSync(tempDirPath)) {
       const settings = globalDb.getSetting('settings', {});
       if (settings.privacyMode === true) {
@@ -674,13 +513,6 @@ app.whenReady().then(async () => {
             const stat = fs.statSync(filePath);
             if (now - stat.mtimeMs > maxAge) {
               fs.unlinkSync(filePath);
-              // L2: drop the matching transfer_state row too — the partial it
-              // references is gone, so keep the DB consistent (rows are keyed
-              // by fileId; temp files are named orbit_<fileId>).
-              if (transferInstance && transferInstance._deleteTransferRow) {
-                const rowFileId = f.indexOf('orbit_') === 0 ? f.slice(6) : f;
-                transferInstance._deleteTransferRow(rowFileId);
-              }
             }
           });
         } catch(e) { /* ignore cleanup errors */ }
@@ -708,6 +540,7 @@ app.whenReady().then(async () => {
   const isMac = process.platform === 'darwin';
   const iconPath = path.join(__dirname, 'src/icons/app', process.platform === 'win32' ? 'locallink.ico' : 'locallink.png');
   mainWindow = new BrowserWindow({
+    show:!startInTray,
     title: 'LocalLink',
     width: windowWidth,
     height: windowHeight,
@@ -730,7 +563,7 @@ app.whenReady().then(async () => {
   });
   if (process.platform === 'win32') mainWindow.center();
   require('./lib/update-restart').acknowledge(app,mainWindow);
-  mainWindow.webContents.on('did-navigate', stopBrowserShare);
+  mainWindow.webContents.on('did-navigate',()=>{shellReady=false;stopBrowserShare();});
   mainWindow.webContents.on('render-process-gone', stopBrowserShare);
   mainWindow.once('closed', stopBrowserShare);
   mainWindow.loadFile(path.join(__dirname, 'src/index.html'));
@@ -1074,7 +907,7 @@ app.whenReady().then(async () => {
     return err ? { ok: false, error: err } : { ok: true };
   });
 
-  const updateBlocked=async()=>!!((browserShare && !browserShare.closed)||folderPreparations.size||localSendInstance?.pending||localSendInstance?.sessions.size||localSendInstance?.outgoing.size||transferInstance?.activeReceives.size||transferInstance?.sendSessions.size||globalDb.transfers.list({statuses:['queued','preparing','awaiting','receiving','verifying','transferring','confirming'],limit:1}).length||await mainWindow.webContents.executeJavaScript('Boolean(window.CallManager?.activeCall || window.CallManager?.incomingCallData)'));
+  const updateBlocked=async()=>!!((browserShare && !browserShare.closed)||folderPreparations.size||localSendInstance?.pending||localSendInstance?.sessions.size||localSendInstance?.outgoing.size||globalDb.transfers.list({statuses:['queued','preparing','awaiting','receiving','verifying','transferring','confirming'],limit:1}).length);
   let adminRestartPending=false;
   ipcMain.handle('locallink-get-privileges',async()=>({
     elevated:await privileges.elevated(),enabled:persistentStore.get(adminPreference,false),available:app.isPackaged
@@ -1286,6 +1119,13 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.on('ll-task-notification',(event,{message})=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame||mainWindow.isFocused()||
+      !globalDb.getSetting('locallink.systemNotifications',false)||!Notification.isSupported())return;
+    const notice=new Notification({title:'LocalLink',body:String(message).slice(0,180),icon,silent:true});
+    notice.on('click',showMainWindow);
+    notice.show();
+  });
   // Notification Handler
   ipcMain.on('show-notification', (event, title, body, iconData) => {
     if (Notification.isSupported()) {
@@ -1467,6 +1307,7 @@ app.whenReady().then(async () => {
     event.returnValue = globalDb.getSetting(key, def);
   });
   ipcMain.on('db-set-setting', (event, key, val) => {
+    if(key==='locallink.transport')val='localsend';
     if (key === 'locallink.bandwidth') {
       val = require('./src/js/network/bandwidth').normalizeLimits(val);
       localSendInstance?.setBandwidth(val);
@@ -1644,87 +1485,9 @@ app.whenReady().then(async () => {
     }
   });
 
-  function setupNetworkInstances() {
-    if (socketInstance) return;
-    const SocketManager=require('./src/js/network/socket');
-    const TransferManager=require('./src/js/network/transfer');
-    const Protocol=require('./src/js/network/protocol');
-    socketInstance = new SocketManager(() => currentIdentity);
-    transferInstance = new TransferManager(socketInstance, { tempDir: tempDirPath, db: globalDb });
-
-    transferInstance.onProgress = (fileId, progressData) => {
-      if (mainWindow) {
-        mainWindow.webContents.send('transfer-progress', { fileId, ...progressData });
-      }
-    };
-
-    transferInstance.onError = (fileId, errorMsg) => {
-      if (mainWindow) {
-        mainWindow.webContents.send('transfer-error', { fileId, error: errorMsg });
-      }
-    };
-
-    socketInstance.on('message', (packet) => {
-      if (packet.type === Protocol.Types.FILE_TRANSFER_START) {
-        transferInstance.handleStart(packet);
-      } else if (packet.type === Protocol.Types.FILE_CHUNK) {
-        transferInstance.handleChunk(packet);
-      } else if (packet.type === Protocol.Types.FILE_TRANSFER_END) {
-        transferInstance.handleEnd(packet, (savedPath, fileName, fileId, fileSize, type, mimeType, verification) => {
-           mainWindow.webContents.send('file-received', { verification, path: savedPath, name: fileName, sender: packet.from, fileId: fileId, size: fileSize, type: type || undefined, mimeType: mimeType || undefined });
-        }, (errorMsg, fileId) => {
-           console.error('File Transfer Error:', errorMsg);
-           if (mainWindow) {
-             mainWindow.webContents.send('transfer-error', { fileId, error: errorMsg });
-           }
-        });
-      } else if (packet.type === Protocol.Types.FILE_TRANSFER_CANCEL) {
-        transferInstance.handleCancel(packet);
-        if (mainWindow) {
-          // Mirror the FILE_TRANSFER_RESUME forward (M4): the renderer chat
-          // path may own a send session for this fileId, so tell it to abort.
-          mainWindow.webContents.send('transfer-cancel', { fileId: packet.payload.fileId, senderId: packet.from });
-          mainWindow.webContents.send('transfer-error', { fileId: packet.payload.fileId, error: 'Sender cancelled the transfer' });
-        }
-      } else if (packet.type === Protocol.Types.FILE_TRANSFER_RESUME) {
-        // Receiver → sender: the peer asks us to continue a partial transfer.
-        // If a main-process send session owns this fileId, resume internally;
-        // otherwise the renderer chat path may own it, so forward the packet.
-        const handled = transferInstance.handleResume(packet);
-        if (!handled && mainWindow) {
-          mainWindow.webContents.send('network-message', packet);
-        }
-      } else if (packet.type === Protocol.Types.FILE_TRANSFER_REJECT) {
-        if (mainWindow) {
-          var reason = packet.payload.reason === 'disk_space' ? 'Recipient has insufficient disk space' : 'Transfer rejected by recipient';
-          mainWindow.webContents.send('transfer-error', { fileId: packet.payload.fileId, error: reason });
-        }
-      } else if (packet.type === Protocol.Types.BEACON) {
-        if (packet.payload && mainWindow) {
-          var peerData = packet.payload;
-          // Bug #1: mobile BEACON lacks ip — fall back to socket remote address
-          peerData.ip = peerData.ip || packet._fromIp || null;
-          mainWindow.webContents.send('peer-found', peerData);
-        }
-      } else {
-        mainWindow.webContents.send('network-message', packet);
-      }
-    });
-
-    // Reconnect hook: after the socket re-establishes with a peer, ask them to
-    // resume any partial chunked transfers they sent us (persisted or in-flight).
-    socketInstance.on('peer-connected', (peerId) => {
-      if (transferInstance) {
-        transferInstance.resumeIncompleteForPeer(peerId);
-      }
-    });
-
-    socketInstance.startServer();
-  }
-
   ipcMain.on('network-start', (event, identity, reconnectEnabled, reconnectIntervalMs) => {
     currentIdentity = identity;
-    if (globalDb.getSetting('locallink.transport', 'localsend') === 'localsend') {
+    {
       if (!localSendStarting) {
         // A previous process cannot still be sending. Keep its card, mark interruption.
         globalDb.transfers.interrupt();
@@ -1773,7 +1536,7 @@ app.whenReady().then(async () => {
           staging, dataDir: app.getPath('userData'), receiveDir: globalDb.getSetting('locallink.receiveDir',path.join(app.getPath('downloads'),'LocalLink')),
           // No product capacity cap; transport validates safe integer byte counts.
           bandwidth: globalDb.getSetting('locallink.bandwidth', {}),
-          clipboardManager:clips,
+          clipboardManager:clips,workspace:(id,body)=>remoteWorkspace(id,body),
           canTestSpeed:id=>globalDb.getSetting('locallink.trust.'+id,{}).paired===true,
           alias: () => currentIdentity.username,
           peer: peer => emit('locallink-lan-seen', peer),
@@ -1805,84 +1568,11 @@ app.whenReady().then(async () => {
       return; // Only one discovery/transfer stack is started.
     }
 
-    setupNetworkInstances();
-
-    // Apply stored reconnect settings
-    if (socketInstance) {
-      socketInstance.setReconnect(reconnectEnabled !== false, reconnectIntervalMs || 10000);
-    }
-
-    if (!discoveryInstance) {
-      discoveryInstance = createDiscovery(() => currentIdentity, (peer) => {
-        dlog('[AutoConnect] Peer discovered:', peer.username, peer.userId, 'at IP', peer.ip);
-        mainWindow.webContents.send('peer-found', peer);
-        if (socketInstance && peer.userId && peer.ip) {
-          // Check if already connected before auto-connecting
-          var alreadyConnected = socketInstance.connections.has(peer.userId) ||
-            socketInstance._pendingConnects.has(peer.userId);
-          if (alreadyConnected) {
-            dlog('[AutoConnect] Already connected or connecting to', peer.userId);
-            return;
-          }
-          dlog('[AutoConnect] Initiating TCP connect to', peer.userId, peer.ip + ':' + (peer.tcpPort || 46000));
-          socketInstance.connectToPeer(peer.userId, peer.ip, peer.tcpPort || 46000).then(function() {
-            dlog('[AutoConnect] Connected to', peer.userId);
-          }).catch(function(err) {
-            console.error('[AutoConnect] Connection to', peer.userId, 'failed:', err && err.message);
-          });
-        } else {
-          dlog('[AutoConnect] Skipped — socket:', !!socketInstance, 'userId:', !!peer.userId, 'ip:', !!peer.ip);
-        }
-      });
-      // Sync TCP port from socket instance so beacon broadcasts the right port
-      if (socketInstance && socketInstance.TCP_PORT) {
-        discoveryInstance.TCP_PORT = socketInstance.TCP_PORT;
-      }
-      discoveryInstance.onPeerGone = function(peerId) {
-        dlog('[AutoConnect] Peer gone:', peerId);
-        mainWindow.webContents.send('peer-gone', peerId);
-      };
-      discoveryInstance.onAnyBeacon = (peer) => {
-          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('locallink-lan-seen', peer);
-          _tryAutoConnect(peer);
-        };
-      discoveryInstance.start();
-      tryAddFirewallRule();
-      startLanScan(socketInstance);
-      startNetworkMonitor();
-    }
-    event.returnValue = true;
   });
-
-  ipcMain.on('network-set-reconnect', (event, enabled, intervalMs) => {
-    if (socketInstance) {
-      socketInstance.setReconnect(enabled, intervalMs);
-    }
-    event.returnValue = true;
-  });
+  ipcMain.on('network-set-reconnect',event=>{event.returnValue=false;});
 
   ipcMain.on('network-stop', () => {
     if(localSendInstance){localSendInstance.stop();localSendInstance=null;localSendStarting=null;}
-    if (_lanScanTimer) {
-      clearInterval(_lanScanTimer);
-      _lanScanTimer = null;
-    }
-    if (_networkMonitorTimer) {
-      clearInterval(_networkMonitorTimer);
-      _networkMonitorTimer = null;
-    }
-    if (socketInstance) {
-      socketInstance.stop();
-      socketInstance = null;
-    }
-    if (discoveryInstance) {
-      discoveryInstance.stop();
-      discoveryInstance = null;
-    }
-    if (transferInstance) {
-      transferInstance.destroy();
-      transferInstance = null;
-    }
   });
 
   const llText=(tw,cn,en)=>{const lang=globalDb.getSetting('locallink.language','en');return lang==='en'?en:lang==='zh-Hans'?cn:tw;};
@@ -1992,7 +1682,7 @@ app.whenReady().then(async () => {
     return {ok:false};
   });
   function saveDeviceTrust(peerId, value) {
-    if(!value.paired)clips.revoke(peerId);
+    if(!value.paired){clips.revoke(peerId);globalDb.setSetting('ll.workspace.'+peerId,null);}
     globalDb.setSetting('locallink.trust.'+peerId,value);
     if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('locallink-trust-changed',{peerId});
   }
@@ -2326,7 +2016,6 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('locallink-rediscover',async()=>{
     if(localSendStarting)await localSendStarting;
-    if(!localSendInstance&&discoveryInstance){discoveryInstance.broadcastBeacon();return {ok:true};}
     if(!localSendInstance){localSendStarting=null;return {ok:false,error:llText('請重新啟動傳輸服務','请重新启动传输服务','Restart the transport service')};}
     try{await localSendInstance.rediscover();return {ok:true};}
     catch(error){return {ok:false,error:error.message};}
@@ -2387,10 +2076,32 @@ app.whenReady().then(async () => {
     manualSearch?.abort();
     manualSearch=new AbortController();
     if(!globalDb.getSetting('search.allDrives',true)){
-      if(!manualRoot())throw Error(llText('請在 Everything 設定中選擇資料夾','请在 Everything 设置中选择文件夹','Choose a folder in Everything settings'));
+      if(!manualRoot())throw Error(llText('請在「檔案搜尋」設定中選擇資料夾','请在「文件搜索」设置中选择文件夹','Choose a folder in File search settings'));
       return finder.search(manualRoot(),query,searchBackend(),undefined,manualSearch.signal);
     }
     return finder.searchComputer(query,searchBackend(),manualSearch.signal);
+  });
+  const workspace=require('./lib/workspace.cjs');
+  const workspaceGrant=id=>globalDb.getSetting('locallink.trust.'+id,{}).paired===true?globalDb.getSetting('ll.workspace.'+id,null):null;
+  const remoteWorkspace=workspace.service(workspaceGrant,async(id,file)=>{
+    const peer=localSendInstance?.peers.get(id);
+    if(peer?.protocol!=='https'||peer.id!==id||!workspaceGrant(id))throw Error('Unavailable');
+    return sendPaths(id,[file],null,null,null,'dispatch');
+  });
+  ipcMain.handle('ll-workspace',async(event,{id,action})=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame||!/^localsend:[0-9a-f]{64}$/.test(id))throw Error('Invalid request');
+    if(action==='remove')globalDb.setSetting('ll.workspace.'+id,null);
+    if(action==='grant'){
+      const trust=globalDb.getSetting('locallink.trust.'+id,{});
+      if(!trust.paired)throw Error('Pair this device first');
+      const picked=await dialog.showOpenDialog(mainWindow,{properties:['openDirectory']});
+      if(!picked.canceled){
+        const grant=await workspace.grant(picked.filePaths[0]);
+        const choice=await dialog.showMessageBox(mainWindow,{type:'warning',message:llText('允許對方搜尋並下載此目錄的檔案？','允许对方搜索并下载此目录的文件？','Allow searches and downloads from this directory?'),detail:[trust.alias,id,grant.root,llText('包含子目錄，無須逐次確認。','包含子目录，无需逐次确认。','Includes subfolders without further prompts.')].join('\n'),buttons:[llText('取消','取消','Cancel'),llText('允許唯讀','允许只读','Allow read-only')],defaultId:0,cancelId:0});
+        if(choice.response===1&&globalDb.getSetting('locallink.trust.'+id,{}).paired)globalDb.setSetting('ll.workspace.'+id,grant);
+      }
+    }
+    return workspaceGrant(id)?.root||'';
   });
   const eligiblePeers=()=>Array.from(localSendInstance?.peers.values()||[]).filter(p=>p.protocol==='https' &&
     Date.now()-p.seen<45000 && globalDb.getSetting('locallink.trust.'+p.id,{}).paired===true);
@@ -2398,6 +2109,11 @@ app.whenReady().then(async () => {
     const permitted=()=>globalDb.getSetting('agent.enabled',false) && globalDb.getSetting('agent.search',true);
     if(!permitted())throw Error('Enable MCP file search in LocalLink settings');
     if(name==='list_send_devices')return eligiblePeers().map(({id,alias})=>({id,alias}));
+    if(['search_workspace','pull_workspace_file'].includes(name)){
+      const peer=eligiblePeers().find(p=>p.id===args.peerId);
+      if(!peer)throw Error('Choose an online paired device');
+      return localSendInstance.request(peer,'ll-workspace',name==='search_workspace'?{action:'search',query:args.query}:{action:'pull',ticket:args.ticket},null,{timeout:300000});
+    }
     const all=()=>(!searchRoot() || globalDb.getSetting('agent.searchAll',false)===true);
     const scope=file=>all()?path.parse(path.resolve(file)).root:searchRoot();
     if(name==='search_local_files' && all())return finder.searchComputer(args.query,searchBackend());
@@ -2488,93 +2204,9 @@ app.whenReady().then(async () => {
       return {ok:true,...result};
     }catch{return {ok:false};}
   });
-  ipcMain.on('network-connect', (event, ip, port) => {
-    if (socketInstance) {
-      var localIp = getLocalIPv4();
-      if (ip === localIp || ip === '127.0.0.1' || ip === 'localhost' || ip === '0.0.0.0' || ip === '::1') {
-        if (mainWindow) mainWindow.webContents.send('toast', 'Cannot connect to yourself', 'error');
-        return;
-      }
-      socketInstance.connectToPeer('manual', ip, port || 46000);
-    }
-  });
-
-  // ── WAN routing (v1.0.0 Part 1) ───────────────────────────────────────────
-  // ⚠⚠ THE RENDERER OWNS WAN CHANNELS, AND THIS IS THE SEAM. RTCPeerConnection is a browser
-  // API, so a WebRTC peer cannot be a socket here — but every send in the app funnels
-  // through this one IPC handler. So the renderer registers which peers it has a live WAN
-  // channel to, and when TCP has no route to a peer, the packet is handed back to the
-  // renderer to put on its DataChannel.
-  //
-  // ⚠ That means all 55 call sites keep working unchanged, which is the only sane way to do
-  // this: `window.orbitAPI` is FROZEN (writable:false, non-extensible), so the funnel cannot
-  // be wrapped from the renderer side.
-  const wanPeers = new Set();
-  ipcMain.on('wan-register', (event, peerId) => {
-    if (peerId) wanPeers.add(String(peerId));
-  });
-  ipcMain.on('wan-unregister', (event, peerId) => {
-    if (peerId) wanPeers.delete(String(peerId));
-  });
-
-  ipcMain.on('network-send', (event, toPeerId, toIp, type, payload) => {
-    if (socketInstance) {
-      const success = socketInstance.sendMessage(toPeerId, toIp, type, payload);
-      if (success) { event.returnValue = true; return; }
-    }
-    // No TCP route. If the renderer has a WAN channel for this peer, hand the packet back
-    // to it. ⚠ The return value is optimistic: this is a synchronous IPC call and the
-    // DataChannel is asynchronous, so "true" means "accepted for delivery", not "delivered".
-    if (wanPeers.has(String(toPeerId)) && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('wan-send', String(toPeerId), type, payload);
-      event.returnValue = true;
-      return;
-    }
-    event.returnValue = false;
-  });
-
-  // ⚠ TCP ONLY, AND IT EXISTS FOR ONE REASON: the WAN path answers `true` optimistically
-  // (a DataChannel send is asynchronous, this IPC is not). If the channel closed between
-  // the registration check and the send, the renderer calls this to retry over TCP. Without
-  // it the packet would be dropped AFTER network-send had already reported success — a
-  // message that vanishes after a tick, which is the fastest way to lose trust in a
-  // messenger. It deliberately cannot reach the WAN branch, so the retry cannot loop.
-  ipcMain.on('network-send-direct', (event, toPeerId, toIp, type, payload) => {
-    event.returnValue = !!(socketInstance && socketInstance.sendMessage(toPeerId, toIp, type, payload));
-  });
-
-  ipcMain.handle('network-send-file', async (event, toPeerId, toIp, filePath, fileName) => {
-    if (transferInstance) {
-      try {
-        const fid = await transferInstance.sendFile(toPeerId, toIp, filePath, fileName);
-        return fid;
-      } catch (e) {
-        throw e;
-      }
-    }
-    throw new Error('Network not started');
-  });
-
-  ipcMain.on('cancel-transfer', (event, fileId) => {
-    if (transferInstance) {
-      transferInstance.cancelSend(fileId);
-    }
-  });
-
-  ipcMain.on('broadcast-beacon', (event, identity) => {
-    if (identity) {
-      currentIdentity = identity;
-    }
-    // Send BEACON over all connected TCP sockets so peers get updated profile data in real time
-    if (socketInstance) {
-      socketInstance.connections.forEach((socket, peerId) => {
-        if (!socket.destroyed) {
-          socketInstance.sendBeacon(socket);
-        }
-      });
-    }
-    // UDP discovery runs on a 5s interval and will pick up the new currentIdentity automatically
-  });
+  ipcMain.on('network-send',event=>{event.returnValue=false;});
+  ipcMain.on('network-send-direct',event=>{event.returnValue=false;});
+  ipcMain.on('broadcast-beacon',(_,identity)=>{if(identity)currentIdentity=identity;});
 
   // Open Graph metadata fetch for link previews
   ipcMain.handle('fetch-og', async (event, url) => {
@@ -2923,9 +2555,7 @@ app.on('before-quit', event => {
   }
   isQuitting = true;
   if(localSendInstance)localSendInstance.stop();
-  if (transferInstance) transferInstance.destroy();
-  if (discoveryInstance) discoveryInstance.stop();
-  if (socketInstance) socketInstance.stop();
+
   // Only clean up temp directory when privacy mode is enabled
   if (globalDb) {
     const settings = globalDb.getSetting('settings', {});

@@ -30,7 +30,7 @@ extraResources:
     filter:
       - "**/*"
       - "!ui/profile-frames.js"
-      - "!sounds/Call-ring-[234].mp3"
+      - "!sounds/Call-ring-*.mp3"
 
 # --- Windows ---
 win:
@@ -53,6 +53,8 @@ portable:
   useZip: false
 
 nsis:
+  # LocalLink downloads the full, SHA-256 verified installer. No blockmap client.
+  differentialPackage: false
   artifactName: "LocalLink-Setup-${version}.exe"
   oneClick: false
   allowToChangeInstallationDirectory: true

@@ -33,19 +33,27 @@
       const hint=node('p',null,'ll-clip-warning');hint.id='ll-clip-shortcut-warning';hint.setAttribute('role','status');
       key.setAttribute('aria-describedby',hint.id);
       function showStatus(state){
-        key.value=state.shortcut.replace('Super','Win');
+        const ctrl=state.ctrlSide===1?t('左 Ctrl','Left Ctrl'):state.ctrlSide===2?t('右 Ctrl','Right Ctrl'):'Ctrl';
+        key.value=state.shortcut.replace('Super','Win').replace('Ctrl',ctrl);
         key.setAttribute('aria-invalid',String(state.shortcutFailed));
         hint.hidden=!state.shortcutFailed;
         hint.textContent=state.shortcutFailed?t('快捷键未生效，可能已被其他应用占用或由系统保留。','Shortcut unavailable. Another app or the system may have reserved it.','快捷鍵未生效，可能已被其他應用程式佔用或由系統保留。'):'';
         if(state.shortcutFailed && state.activeShortcut)hint.textContent+=t('当前可用：',' Still active: ','目前可用：')+state.activeShortcut.replace('Super','Win');
       }
       showStatus(prefs);
+      const held=new Set();
+      if(prefs.canChooseCtrl)key.title=t('按左或右 Ctrl 录制，按住两侧 Ctrl 可设为左右通用','Record either Ctrl key, or hold both to accept either side','按左或右 Ctrl 錄製，按住兩側 Ctrl 可設為左右通用');
+      key.onblur=()=>held.clear();
+      key.onkeyup=e=>held.delete(e.code);
       key.onkeydown=async e=>{
+        if(e.code==='ControlLeft'||e.code==='ControlRight')held.add(e.code);
+        if(e.repeat)return;
         if(e.key==='Tab')return;e.preventDefault();
         const modifiers=[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Super':''].filter(Boolean);
         const name=e.code==='Space'?'Space':e.key.toUpperCase();
         if(!modifiers.length||!/^(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/.test(name))return;
-        try{showStatus(await call('shortcut',[...modifiers,name].join('+')));}catch(err){notice(err.message);}
+        const ctrlSide=prefs.canChooseCtrl&&e.ctrlKey&&held.size===1?(held.has('ControlLeft')?1:2):0;
+        try{showStatus(await call('shortcut',{shortcut:[...modifiers,name].join('+'),ctrlSide}));}catch(err){notice(err.message);}
       };
       row.append(node('span',t('历史记录快捷键','History shortcut')),key);
       row.classList.add('ll-clip-shortcut');
@@ -89,7 +97,7 @@
     const type=peer.deviceType||window.LocalLinkDevices.get(peer).detectedType;
     if(type && !['desktop','laptop'].includes(type))return;
     const marker=node('div');marker.dataset.clipboardSlot='';
-    const anchor=section.closest('dialog')?.querySelector('#device-error');
+    const anchor=section.closest('dialog')?.querySelector('[data-clip-anchor]');
     if(anchor){anchor.before(marker);}else{section.querySelector('[role=status]').before(marker);}
     const prefs=await call('state');if(!marker.isConnected)return;
     marker.dataset.clipboardPeer=peer.userId;

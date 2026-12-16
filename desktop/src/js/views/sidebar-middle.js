@@ -1939,6 +1939,8 @@ window.SidebarMiddle = {
             window.ContextMenu.show(e.clientX,e.clientY,[
               {label:devices.isFavorite(friend)?t('取消收藏','取消收藏','Remove favorite'):t('收藏裝置','收藏设备','Favorite device'),icon:'star',onClick:()=>devices.toggleFavorite(friend)},
               {label:t('裝置資訊與備註','设备信息与备注','Device details and alias'),icon:'monitor-smartphone',onClick:()=>devices.edit(friend)},
+              ...(/^localsend:[0-9a-f]{64}$/.test(id)&&devices.trust(id).paired?[{label:t('管理唯讀共享','管理只读共享','Manage read-only sharing'),icon:'folder-lock',onClick:()=>devices.workspaceAccess(friend)}]:[]),
+              {label:t('設定共享資料夾','设置共享文件夹','Shared folders'),icon:'folder-sync',onClick:()=>window.WorkspacePreview(friend)},
               {label:t('配對與接收授權','配对与接收授权','Pairing and receive permission'),icon:'shield-check',onClick:()=>devices.edit(friend)},
               'separator',
               {label:'Copy ID',icon:'copy',onClick:async()=>{try{await navigator.clipboard.writeText(id);window.Toast?.show('LocalLink',t('已複製裝置 ID','已复制设备 ID','Device ID copied'));}catch{window.Toast?.show('LocalLink',t('複製失敗','复制失败','Copy failed'),'error');}}}
@@ -1977,11 +1979,6 @@ window.SidebarMiddle = {
             }},
             { label: 'View Profile', icon: 'user-round', onClick: function() {
               if (window.ProfileSidebar) window.ProfileSidebar.open(friend);
-            }},
-            // ⚠ Internet connection is per peer and needs a code the two people share —
-            // see components/wan-connect.js for why the code exists rather than a lookup.
-            { label: 'Connect over the internet\u2026', icon: 'globe', onClick: function() {
-              if (window.WanConnect) window.WanConnect.open(friend);
             }},
             // ⚠ REPORTING IS ONE HOP AND NEVER BLOCKS. It sends a signed statement to
             // the contacts who have exchanged signing keys with us; it does not block,

@@ -16,7 +16,7 @@ test('general settings prioritize folders and retain preferences across sections
   ),order.length)).toEqual(order);
   await expect(page.locator('#settings-content')).not.toContainText('單次傳輸上限');
   expect(await page.locator('#ll-show-history').evaluate(el=>!!el.closest('section').nextElementSibling.querySelector('#ll-run-in-background'))).toBe(true);
-  await expect(page.locator('#transport-mode option[value=localsend]')).toHaveText('LocalSend');
+  await expect(page.locator('#transport-mode')).toHaveCount(0);
   await expect(page.locator('#ll-check-adapters')).toHaveCount(0);
   await expect(page.locator('#settings-content > :last-child.ll-cache-row output')).toHaveText('0 B');
   const parent=tmpUserDataDir('folder-input');
@@ -101,14 +101,14 @@ test('idle polling avoids unchanged renders and network-map work follows visibil
   expect(await page.evaluate(()=>window.SettingsModal._networkMapTimer)).toBeNull();
   for(const locale of ['en','zh-Hant','zh-Hans']){
    await page.evaluate(locale=>{window.I18n.set(locale);window.SettingsModal.open('account');},locale);
-   await expect(page.locator('#transport-mode option[value=localsend]')).toHaveText('LocalSend');
+   await expect(page.locator('#transport-mode')).toHaveCount(0);
   }
   await page.evaluate(()=>{window.orbitAPI.dbSetSetting('locallink.transport','orbit');window.SettingsModal.open('account');});
-  await expect.poll(()=>page.evaluate(()=>!!window.SettingsModal._networkMapTimer)).toBe(true);
+  expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('locallink.transport'))).toBe('localsend');
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].hide());
   await expect.poll(()=>page.evaluate(()=>window.SettingsModal._networkMapTimer)).toBeNull();
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].show());
-  await expect.poll(()=>page.evaluate(()=>!!window.SettingsModal._networkMapTimer)).toBe(true);
+  expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('locallink.transport'))).toBe('localsend');
   await page.evaluate(()=>window.SettingsModal.close());
   expect(await page.evaluate(()=>({timer:window.SettingsModal._networkMapTimer,observer:window.SettingsModal._mapResizeObserver}))).toEqual({timer:null,observer:null});
  }finally{await app.close();}

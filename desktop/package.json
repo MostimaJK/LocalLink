@@ -1,6 +1,6 @@
 {
   "name": "orbit-beta",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "LocalLink device-to-device file transfer",
   "author": "LocalLink contributors",
   "main": "main.js",

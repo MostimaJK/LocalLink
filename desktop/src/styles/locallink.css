@@ -435,7 +435,7 @@ label:has(> input[type="checkbox"]:not(.ll-switch, .orbit-switch input, #profile
 .ll-receive-options .ll-setting-row + .ll-setting-row { border-top:1px solid var(--border-subtle); }
 .ll-receive-options .ll-size-field,.ll-receive-options .ll-select { width:9.5rem; max-width:48%; box-sizing:border-box; }
 .ll-size-field { display:flex; align-items:center; gap:8px; padding:0 12px; min-height:36px; border:1px solid var(--border-subtle); border-radius:10px; background:var(--bg-base); color:var(--text-secondary); font-size:13px; }
-.ll-setting-row + label[for="ll-run-in-background"] { margin-top:16px; }
+.ll-settings-card-body:has(#ll-login-start) > .ll-setting-row + .ll-setting-row { margin-top:16px; }
 .ll-size-field:focus-within { border-color:var(--accent-primary); }
 .ll-size-field input:focus-visible { outline:none !important; box-shadow:none !important; }
 .ll-size-field input::-webkit-inner-spin-button,

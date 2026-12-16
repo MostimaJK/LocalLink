@@ -50,3 +50,33 @@ test('restart restores failed batch details and outbox cleanup protects retry fi
   expect(fs.existsSync(orphan)).toBe(false);expect(fs.existsSync(retained)).toBe(true);
  }finally{await app.close();}
 });
+test('received actions copy the right content and require confirmation before deletion',async()=>{
+ const {app,page}=await launchApp(tmpUserDataDir('received-icons'),[],{keepBootState:true});
+ try{
+  await app.evaluate(({dialog,ipcMain,clipboard})=>{
+   global.receivedTest={};
+   clipboard.writeText=async p=>{global.receivedTest.path=p;};
+   ipcMain.removeHandler('locallink-copy-image');
+   ipcMain.handle('locallink-copy-image',(_,id)=>{global.receivedTest.image=id;return {ok:true};});
+   dialog.showMessageBox=async(_,opts)=>{global.receivedTest.confirm=opts.detail;return {response:0};};
+  });
+  await page.evaluate(()=>{
+   window.I18n.set('zh-Hans');
+   const peerId='localsend:preview';
+   window.store.addOrUpdatePeer({userId:peerId,username:'Studio Desktop',status:'offline'});
+   window.orbitAPI.dbSetSetting('locallink.transfers',['Design.png','Meeting notes.md','LocalLink-v1.4.zip','Archive.pdf'].map((name,i)=>({
+    id:'item'+i,peerId,name,status:'received',direction:'incoming',size:200,startedAt:Date.now()-i*60000,path:i===3?null:'C:/example/'+name
+   })));
+  });
+  await page.locator('#btn-nav-storage').click();
+  await expect(page.locator('[data-trash-file]')).toHaveCount(3);
+  await expect(page.locator('[data-preview]')).toHaveCount(1);
+  await page.mouse.move(0,0);
+  await page.locator('.ll-center').screenshot({path:path.resolve('../artifacts/ui-preview/received-icons.png')});
+  await page.locator('[data-copy-image=item0]').click();
+  await page.locator('[data-copy-path=item1]').click();
+  await page.locator('[data-trash-file=item1]').click();
+  await expect.poll(()=>app.evaluate(()=>global.receivedTest)).toEqual({image:'item0',path:'C:/example/Meeting notes.md',confirm:expect.stringContaining('Meeting notes.md')});
+  await expect(page.locator('[data-open=item1]')).toBeVisible();
+ }finally{await app.close();}
+});

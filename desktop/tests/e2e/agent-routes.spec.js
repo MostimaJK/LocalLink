@@ -8,7 +8,17 @@ test('agent access and device route controls',async()=>{
  try{
   await page.evaluate(()=>window.SettingsModal.open('agent'));
   const grant=page.locator('#ll-mcp-enabled');
+  await page.evaluate(()=>{window.I18n.set('zh-Hans');window.SettingsModal.open('agent');});
+  await expect(page.locator('#ll-agent-options')).toBeHidden();
   await grant.check();
+  await expect(page.locator('#ll-agent-options')).toBeVisible();
+  await page.locator('.ll-settings-window').screenshot({path:path.resolve('../artifacts/ui-preview/ai-access140.png')});
+  await app.evaluate(({dialog})=>{dialog.showOpenDialog=async()=>({canceled:true});});
+  const scope=page.locator('#ll-search-grant');
+  await scope.evaluate(el=>{el.value='off';return el.onchange();});
+  await scope.evaluate(el=>{el.value='folder';return el.onchange();});
+  await expect(scope).toHaveValue('off');
+  expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('agent.search',true))).toBe(false);
   expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('agent.enabled',false))).toBe(true);
   await page.evaluate(()=>{
     window.SettingsModal.close();

@@ -116,17 +116,6 @@ window.ChatPanel = {
         var url = lp.getAttribute('data-url');
         if (url) window.open(url, '_blank');
       }
-      // "Call again" on a call-log entry - redials the same kind of call.
-      var callAgain = e.target.closest('.call-log-again');
-      if (callAgain) {
-        e.stopPropagation();
-        var peerId = callAgain.getAttribute('data-call-again');
-        var isVideo = callAgain.getAttribute('data-call-video') === '1';
-        if (!peerId || !window.CallManager) return;
-        var st = window.store.getState();
-        var f = st.friends.find(function(fr) { return fr.userId === peerId; });
-        window.CallManager.startCall(isVideo, peerId, (f && f.ip) || '');
-      }
     });
     this.initDelegatedActions();
     
@@ -2227,13 +2216,6 @@ window.ChatPanel = {
           var s = window.store.getState();
           var isGroup = s.groups.some(function(g) { return g.groupId === s.activeChatId; });
           var items = [];
-          if (isGroup) {
-            items.push({ label: 'Voice Call', action: 'voice-call', icon: 'phone', onClick: function() { if (window.CallManager) window.CallManager.startGroupCall(false, window.store.getState().activeChatId); } });
-            items.push({ label: 'Video Call', action: 'video-call', icon: 'video', onClick: function() { if (window.CallManager) window.CallManager.startGroupCall(true, window.store.getState().activeChatId); } });
-          } else {
-            items.push({ label: 'Voice Call', action: 'voice-call', icon: 'phone', onClick: function() { var s2 = window.store.getState(); var f = s2.friends.find(function(fr) { return fr.userId === s2.activeChatId; }); if (f && window.CallManager) window.CallManager.startCall(false, f.userId, f.ip); } });
-            items.push({ label: 'Video Call', action: 'video-call', icon: 'video', onClick: function() { var s2 = window.store.getState(); var f = s2.friends.find(function(fr) { return fr.userId === s2.activeChatId; }); if (f && window.CallManager) window.CallManager.startCall(true, f.userId, f.ip); } });
-          }
           items.push({ label: 'Search in Chat', action: 'search-chat', icon: 'message-square', onClick: function() { self.showSearchModal(null, window.store.getState().activeChatId); } });
           items.push({ label: 'Search', action: 'search', icon: 'search', onClick: function() { self.showSearchModal(); } });
           return items;

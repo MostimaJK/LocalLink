@@ -148,7 +148,19 @@ window.LocalSendPanel = {
   });
  },
  browserLabel(){return this.text('瀏覽器互傳','浏览器互传','Browser sharing');},
- forwardFile(record){
+ stageExplorer(peerId,paths){
+    const t=this.text.bind(this);
+    const previous=this.droppedFiles.get(peerId)||[];
+    if(previous.some(f=>f.clipboardImage)){
+     window.Toast?.show('LocalLink',t('請先處理剪貼簿圖片','请先处理剪贴板图片','Finish the clipboard image first'),'info');return;
+    }
+    this.droppedFiles.set(peerId,[...new Set([...previous,...paths])]);
+    const current=window.store.getState().activeChatId;
+    window.store.setState({activeTab:'dms',activeView:'friends',activeChatId:peerId});
+    if(current===peerId)this.render(window.store.getState().friends.find(p=>p.userId===peerId),window.ChatPanel.container);
+    return;
+ },
+ forwardFile(record,paths){
   const t=this.text.bind(this);
   const modal=document.createElement('dialog');
   modal.className='ll-history-dialog ll-forward-dialog';
@@ -157,16 +169,20 @@ window.LocalSendPanel = {
   modal.innerHTML='<h2 id="ll-forward-heading"></h2><div class="ll-forward-source"><strong></strong><span></span></div>'+
    '<label class="ll-forward-search">'+this.conversationIcon('search')+'<input type="search" autofocus></label>'+
    '<div class="ll-forward-list" role="radiogroup"></div><footer><button type="button"></button><button type="button"></button></footer>';
-  modal.querySelector('h2').textContent=t('轉發給裝置','转发给设备','Forward to device');
+  modal.querySelector('h2').textContent=paths?t('選擇接收裝置','选择接收设备','Choose recipient'):t('轉發給裝置','转发给设备','Forward to device');
   const file=modal.querySelector('strong');
   file.textContent=record.name;file.title=record.name;
-  modal.querySelector('.ll-forward-source span').textContent=this.size(record.size);
+  modal.querySelector('.ll-forward-source span').textContent=paths?String(paths.length)+t(' 個項目',' 个项目',' items'):this.size(record.size);
+  if(paths)modal.appendSelection=more=>{
+   paths=[...new Set([...paths,...more])];
+   modal.querySelector('.ll-forward-source span').textContent=String(paths.length)+t(' 個項目',' 个项目',' items');
+  };
   const search=modal.querySelector('input'),list=modal.querySelector('.ll-forward-list');
   search.placeholder=t('搜尋裝置名稱或 IP','搜索设备名称或 IP','Search by device name or IP');
   search.setAttribute('aria-label',search.placeholder);
   list.setAttribute('aria-labelledby','ll-forward-heading');
   const [close,forward]=modal.querySelectorAll('footer button');
-  forward.textContent=t('轉發','转发','Forward');forward.disabled=true;forward.dataset.forward=record.id;
+  forward.textContent=paths?t('下一步','下一步','Next'):t('轉發','转发','Forward');forward.disabled=true;forward.dataset.forward=record.id;
   let selected='',entries=[];
   const render=()=>{
    const q=search.value.trim().toLowerCase();
@@ -194,8 +210,11 @@ window.LocalSendPanel = {
    if(focus)(list.querySelector(':checked')||search).focus({preventScroll:true});
   };
   const refresh=()=>{
-   entries=window.store.getState().friends.filter(p=>p.userId.startsWith('localsend:')&&(devices.isNearby(p)||p.manualEndpoint)).map(p=>{
-    const name=devices.name(p),ip=p.ip||'';
+   const order=window.orbitAPI.dbGetSetting(devices.key('favorite-order'),[]);
+   const rank=new Map(order.map((id,index)=>[id,index]));
+   const priority=p=>devices.isFavorite(p)?(rank.get(p.userId)??rank.size):Infinity;
+   entries=window.store.getState().friends.filter(p=>p.userId.startsWith('localsend:')&&(devices.isNearby(p)||p.manualEndpoint||(paths&&/^localsend:[0-9a-f]{64}$/.test(p.userId)))).sort((a,b)=>priority(a)-priority(b)).map(p=>{
+    const name=devices.name(p),ip=paths&&!devices.isNearby(p)&&!p.manualEndpoint?t('離線 · 上線後傳送','离线 · 上线后发送','Offline · queue for later'):p.ip||'';
     return {id:p.userId,name,ip,icon:devices.icon(p),match:[name,p.username,ip].join(' ').toLowerCase()};
    });
    render();
@@ -206,6 +225,7 @@ window.LocalSendPanel = {
    const peerId=selected;
    if(!peerId)return;
    modal.close();
+   if(paths)return this.stageExplorer(peerId,paths);
    try{
     const result=await window.orbitAPI.invoke('locallink-forward-file',{id:record.id,peerId});
     if(!result.ok)throw Error(this.errorLabel(result.error));
@@ -688,12 +708,13 @@ window.LocalSendPanel = {
   };
   message.oninput=()=>{
    if(message.value)this.drafts.set(peer.userId,message.value);else this.drafts.delete(peer.userId);
+   if(staged.length)return;
    submit.disabled=busy||!canSend||!message.value.trim();
    fitMessage();
   };
   const sendText=()=>{if(canSend&&!this.busy.has(peer.userId)&&message.value.trim())run('locallink-send-content',{peerId:peer.userId,text:message.value});};
   host.querySelector('#ll-send-text').onclick=sendText;
-  message.onkeydown=event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();sendText();}};
+  message.onkeydown=event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();if(!event.repeat)submit.click();}};
   host.onpaste=async event=>{
    if(!canSend||this.busy.has(peer.userId))return;
    const files=[...(event.clipboardData?.files||[])];if(!files.length)return;
@@ -924,7 +945,8 @@ window.LocalSendPanel = {
    this.composerObserver.observe(capsule);
   }else{
    // Attachments and text are separate sends. Keep an existing text draft intact.
-   message.hidden=true;
+   message.placeholder=t('Enter 傳送附件，文字保留為草稿','Enter 发送附件，文字保留为草稿','Enter sends attachments and keeps the text draft');
+   if(!hadDraft&&!document.querySelector('dialog[open]')&&!searching)message.focus({preventScroll:true});
    capsule.classList.add('ll-draft-row');
    const strip=document.createElement('div');
    strip.className='ll-draft-bubble'+(hadDraft?'':' ll-enter');
@@ -934,11 +956,9 @@ window.LocalSendPanel = {
    const label=document.createElement('strong');label.setAttribute('role','status');
    label.textContent=t('正在統計…','正在统计…','Counting…');
    details.append(label);
-   if(message.value){
-    const hint=document.createElement('small');
-    hint.textContent=t('文字草稿已保留','文字草稿已保留','Text saved as draft');
-    details.append(hint);
-   }
+   const hint=document.createElement('small');
+   hint.textContent=t('先傳送附件，文字保留為草稿','先发送附件，文字保留为草稿','Attachments first · text kept as draft');
+   details.append(hint);
    const cancelLabel=t('取消待傳送','取消待发送','Cancel pending files');
    const remove=(index)=>{
     const left=staged.filter((_,i)=>i!==index);
@@ -1030,6 +1050,23 @@ document.addEventListener('visibilitychange',()=>{
  const state=window.store.getState(),peer=state.friends.find(p=>p.userId===id);
  if(peer&&state.activeChatId===id&&window.ChatPanel.container?.querySelector('.ll-conversation'))panel.render(peer,window.ChatPanel.container);
 });
+window.orbitAPI.on('ll-shell-files',({paths,peer})=>{
+ if(!paths?.length)return;
+ const panel=window.LocalSendPanel,devices=window.LocalLinkDevices;
+ const target=window.store.getState().friends.find(p=>p.userId===peer);
+ // A shortcut is a hint, never an authorization or permission to transmit.
+ if(target&&/^localsend:[0-9a-f]{64}$/.test(peer)&&devices.isFavorite(target)&&
+    window.orbitAPI.dbGetSetting('locallink.sendToFavorites',false)){
+  panel.stageExplorer(peer,paths);
+  return;
+ }
+ const open=document.querySelector('dialog[open] [data-forward=explorer]')?.closest('dialog');
+ if(open?.appendSelection){open.appendSelection(paths);return;}
+ const name=paths[0].split(/[\\/]/).pop();
+ panel.forwardFile({id:'explorer',name},paths);
+});
+if(document.readyState==='complete')window.orbitAPI.send('ll-shell-ready');
+else window.addEventListener('load',()=>window.orbitAPI.send('ll-shell-ready'),{once:true});
 window.orbitAPI.on('locallink-file-error',message=>window.Toast?.show('LocalLink',message,'error'));
 window.orbitAPI.on('locallink-transfer-result',record=>{
  const state=window.store.getState();
@@ -1041,7 +1078,7 @@ window.orbitAPI.on('locallink-transfer-result',record=>{
    card.querySelector('.ll-progress-metrics').textContent=panel.progressMetrics(record);
   }else{const peer=state.friends.find(p=>p.userId===record.peerId);if(peer)panel.render(peer,host);}
  }
- if(['delivered','received','failed'].includes(record.status)&&!state.settings.notifyDnd&&window.orbitAPI.dbGetSetting('locallink.transferNotifications',true))window.Toast?.show('LocalLink',record.name+' — '+window.LocalSendPanel.statusLabel(record.status),record.status==='failed'?'error':'success');
+ if(['delivered','received','failed'].includes(record.status))window.Toast?.show('LocalLink',record.name+' — '+window.LocalSendPanel.statusLabel(record.status),record.status==='failed'?'error':'success',4000,true);
 });
 window.orbitAPI.on('locallink-batch-progress',batch=>{
  const panel=window.LocalSendPanel,state=window.store.getState();
@@ -1055,9 +1092,9 @@ window.orbitAPI.on('locallink-batch-progress',batch=>{
   const peer=state.friends.find(p=>p.userId===batch.peerId);
   if(peer && !panel.updateCollapsedBatch(window.ChatPanel.container,batch))panel.render(peer,window.ChatPanel.container);
  }
- if(batch.finished===batch.total&&!state.settings.notifyDnd&&window.orbitAPI.dbGetSetting('locallink.transferNotifications',true)){
+ if(batch.finished===batch.total&&!batch.paused){
   const message=panel.text('批次傳輸','批量传输','Batch transfer')+' · '+(batch.total-batch.failed-batch.cancelled)+' / '+batch.total;
-  window.Toast?.show('LocalLink',message,batch.failed?'error':'info');
+  window.Toast?.show('LocalLink',message,batch.failed?'error':'info',4000,true);
  }
 });
 window.orbitAPI.on('locallink-transport-status',status=>{window.localSendStatus=status;if(!status.ok)window.Toast?.show('LocalSend',status.error,'error');});

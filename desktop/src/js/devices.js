@@ -130,6 +130,31 @@ window.LocalLinkDevices = {
     });
     document.querySelectorAll('[data-trust-editor]').forEach(section=>this.renderTrust(section,section._peer));
   },
+  async workspaceAccess(peer) {
+    const t=window.LocalSendPanel.text;
+    const dialog=document.createElement('dialog');
+    dialog.className='ll-read-access';
+    dialog.innerHTML=`<h2>${t('唯讀共享','只读共享','Read-only sharing')}</h2>
+      <strong></strong><p>${t('對方可搜尋並下載此資料夾及子目錄中的檔案。','对方可搜索并下载此文件夹及子目录中的文件。','This device can search and download files in the folder and its subfolders.')}</p>
+      <p role="status"></p><div class="ll-device-actions"><button>${t('關閉','关闭','Close')}</button><button class="ll-primary-button" hidden></button></div>`;
+    dialog.querySelector('strong').textContent=this.name(peer);
+    const status=dialog.querySelector('[role=status]'),action=dialog.querySelector('.ll-primary-button');
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();
+    const load=async operation=>{
+      action.disabled=true;
+      try{
+        const root=await window.orbitAPI.invoke('ll-workspace',{id:peer.userId,action:operation});
+        status.textContent=root||t('尚未授權','尚未授权','Not shared');
+        action.textContent=root?t('撤銷授權','撤销授权','Revoke access'):t('選擇共享資料夾','选择共享文件夹','Choose shared folder');
+        action.onclick=()=>load(root?'remove':'grant');
+        action.hidden=false;
+      }catch(error){status.textContent=error.message;}
+      finally{action.disabled=false;}
+    };
+    await load('state');
+  },
   renderTrust(section,peer) {
     const t=window.LocalSendPanel.text.bind(window.LocalSendPanel),state=this.trust(peer.userId),paired=state.paired===true;
     section.dataset.trustEditor=peer.userId;section._peer=peer;section.className='ll-device-trust';
@@ -284,22 +309,27 @@ window.LocalLinkDevices = {
     const meta = this.get(peer);
     const dialog = document.createElement('dialog');
     dialog.id = 'device-details-dialog';
-    dialog.style.cssText = 'position:relative;margin:auto;padding:24px;border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-surface);color:var(--text-primary);width:420px;max-width:90vw;';
-    dialog.innerHTML = '<form method="dialog"><h2 style="margin-bottom:16px"><span data-i18n="s30">Device details</span></h2><p id="device-reported-name"></p><label for="device-alias"><span data-i18n="s31">Local remark (optional)</span></label><input id="device-alias" maxlength="64" style="display:block;width:100%;margin:8px 0 16px;padding:8px"><label for="device-type"><span data-i18n="s32">Device type (set locally)</span></label><select id="device-type" style="display:block;width:100%;margin:8px 0 16px;padding:8px"><option value="unknown"><span data-i18n="s33">Unknown</span></option><option value="phone"><span data-i18n="s34">Phone</span></option><option value="desktop"><span data-i18n="s35">Desktop</span></option><option value="laptop"><span data-i18n="s36">Laptop</span></option><option value="tablet"><span data-i18n="s37">Tablet</span></option></select><p id="device-error" role="alert"></p><div class="ll-device-actions"><button type="button" data-device-cancel><span data-i18n="s28">Cancel</span></button><button id="device-save" class="ll-primary-button" type="submit"><span data-i18n="s29">Save</span></button></div></form>';
-    dialog.querySelectorAll('input, select').forEach(control => {
-      control.style.background = 'var(--bg-base)';
-      control.style.color = 'var(--text-primary)';
-      control.style.border = '1px solid var(--border-subtle)';
-      control.style.borderRadius = '6px';
-      control.style.padding = '8px';
-    });
+    dialog.setAttribute('aria-labelledby','ll-detail-title');
+    dialog.innerHTML=`<form method="dialog">
+      <header><h2 id="ll-detail-title" data-i18n="s30">Device details</h2><p id="device-reported-name"></p></header>
+      <div class="ll-detail-body">
+        <div class="ll-detail-fields">
+          <div><label for="device-alias" data-i18n="s31">Local remark (optional)</label><input id="device-alias" maxlength="64"></div>
+          <div><label for="device-type" data-i18n="s32">Device type (set locally)</label><select id="device-type">
+            <option value="unknown"></option><option value="phone"></option><option value="desktop"></option><option value="laptop"></option><option value="tablet"></option>
+          </select></div>
+        </div>
+        <div class="ll-detail-access"><div data-clip-anchor></div></div>
+        <p id="device-error" role="alert"></p>
+      </div>
+      <div class="ll-device-actions"><button type="button" data-device-cancel data-i18n="s28">Cancel</button><button id="device-save" class="ll-primary-button" type="submit" data-i18n="s29">Save</button></div>
+    </form>`;
     const lanPeer=peer.userId.startsWith('localsend:');
     dialog.querySelector('#device-reported-name').textContent = peer.username+(lanPeer?' · '+this.clientLabel(peer):'');
-    dialog.querySelector('#device-reported-name').style.cssText='color:var(--text-secondary);margin-bottom:20px';
     dialog.querySelector('#device-alias').value = meta.alias || '';
     dialog.querySelector('#device-type').value = meta.type || 'unknown';
     if(peer.userId.startsWith('localsend:')){
-      const section=document.createElement('section');dialog.querySelector('#device-error').before(section);this.renderTrust(section,peer);
+      const section=document.createElement('section');dialog.querySelector('.ll-detail-access').prepend(section);this.renderTrust(section,peer);
     }
     const permissionWrites = [];
     dialog.querySelector('[data-device-cancel]').onclick = () => dialog.close();
@@ -333,9 +363,8 @@ window.LocalLinkDevices = {
       check.setAttribute('role','switch');
       const grantKey='agent.peer.'+peer.userId;
       check.checked=window.orbitAPI.dbGetSetting(grantKey,false);
-      grant.append(window.LocalSendPanel.text('允許 MCP 讀取此裝置已驗證的收件','允许 MCP 读取此设备已验证的收件','Allow MCP to read authenticated items from this device'),check);
-      const clipboardRow=dialog.querySelector('[data-clipboard-slot]');
-      (clipboardRow||dialog.querySelector('#device-error')).before(grant);
+      grant.append(window.LocalSendPanel.text('允許 MCP 和 CLI 讀取此裝置已驗證的收件','允许 MCP 和 CLI 读取此设备已验证的收件','Allow MCP and CLI to read authenticated items from this device'),check);
+      dialog.querySelector('[data-clip-anchor]').after(grant);
       permissionWrites.push(()=>window.orbitAPI.dbSetSetting(grantKey,check.checked));
       const t=window.LocalSendPanel.text,history=document.createElement('section');
       history.className='ll-device-trust';
@@ -363,3 +392,27 @@ function refreshVisibleDevices(){
 }
 document.addEventListener('visibilitychange',refreshVisibleDevices);
 setInterval(refreshVisibleDevices,5000);
+
+if(window.orbitAPI?.platform==='win32'){
+ let timer,last='';
+ const sync=async enabled=>{
+  const state=window.store.getState();
+  if(!state.currentUser)return;
+  if(enabled===undefined&&!window.orbitAPI.dbGetSetting('locallink.sendToFavorites',false))return;
+  const devices=window.LocalLinkDevices;
+  const peers=state.friends.filter(p=>/^localsend:[a-f0-9]{64}$/.test(p.userId)&&devices.isFavorite(p))
+    .map(p=>({id:p.userId,name:devices.name(p)}));
+  const key=JSON.stringify(peers);
+  if(enabled===undefined&&key===last)return;
+  const result=await window.orbitAPI.invoke('ll-sendto-sync',{enabled,peers});
+  last=result?key:'';
+  return result;
+ };
+ window.LocalLinkDevices.syncSendTo=sync;
+ const schedule=()=>{
+  clearTimeout(timer);
+  timer=setTimeout(()=>sync().catch(e=>window.Toast?.show('LocalLink',e.message,'error')),450);
+ };
+ window.store.subscribe((state,change)=>{if(change?.friends||change?.currentUser)schedule();});
+ window.addEventListener('load',schedule,{once:true});
+}

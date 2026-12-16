@@ -173,6 +173,11 @@ class LocalSend {
   }
   if(action==='register'){const p=await jsonBody(req);this.observe(p,ip);return reply(200,this.info());}
   const waiter=authenticatedPeerId||ip;
+  if(action==='ll-workspace'){
+   if(!authenticatedPeerId||!this.opts.workspace)return reply(403);
+   try{return reply(200,await this.opts.workspace(authenticatedPeerId,await jsonBody(req,2048)));}
+   catch{return reply(403);}
+  }
   if(action==='locallink-clipboard'){
    const manager=this.opts.clipboardManager;
    if(!authenticatedPeerId || !manager?.allowed(authenticatedPeerId))return reply(403);

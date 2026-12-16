@@ -5,6 +5,20 @@ use std::sync::{
     Arc,
 };
 
+/// Called only when the registered clipboard accelerator fires.
+#[cfg(windows)]
+#[napi]
+pub fn clipboard_ctrl_side() -> u32 {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetAsyncKeyState(key: i32) -> i16;
+    }
+    // SAFETY: the API reads only the key states of the two Ctrl keys.
+    unsafe {
+        u32::from(GetAsyncKeyState(0xa2) < 0) | (u32::from(GetAsyncKeyState(0xa3) < 0) << 1)
+    }
+}
+
 /// Reject Explorer file copies before Electron materializes any alternate formats.
 #[cfg(windows)]
 #[napi]

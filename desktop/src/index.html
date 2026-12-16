@@ -242,7 +242,7 @@
   <!-- Modals & Overlays -->
   <div id="modal-container"></div>
   <div id="image-viewer-modal"></div>
-  <div id="toast-container"></div>
+  <div id="toast-container" popover="manual"></div>
 
   <!-- App Scripts -->
   <script src="js/utils/storage.js"></script>
@@ -261,12 +261,12 @@
   <script src="../../shared/security/content-filter.js"></script>
   <script src="js/utils/profanity.js"></script>
   <script src="js/network/protocol.js"></script>
-  <script src="js/network/webrtc-peers.js"></script>
   <script src="js/store.js"></script>
   <script src="js/i18n.js"></script>
   <script src="js/components/select.js"></script>
   <script src="js/components/window-chrome.js"></script>
   <script src="js/local-clipboard.js"></script>
+  <script src="js/components/workspace-preview.js"></script>
   <script src="js/devices.js"></script>
   <script src="js/browser-group.js"></script>
   <script src="js/browser-share-dialog.js"></script>
@@ -279,7 +279,6 @@
   <script src="js/components/emoji-panel.js"></script>
   <script src="js/components/toast.js"></script>
   <script src="js/components/trust.js"></script>
-  <script src="js/components/wan-connect.js"></script>
   <script src="js/components/undo-manager.js"></script>
   <script src="js/components/confirm-modal.js"></script>
   <script src="js/components/pinned-modal.js"></script>
@@ -288,7 +287,6 @@
   <script src="js/components/smooth-nav.js"></script>
   <script src="js/views/sidebar-left.js"></script>
   <script src="js/views/sidebar-middle.js"></script>
-  <script src="js/components/webrtc-call.js"></script>
   <script src="js/views/chat-panel.js"></script>
   <script src="js/views/gallery-sidebar.js"></script>
   <script src="js/views/profile-sidebar.js"></script>
@@ -304,6 +302,7 @@
   <script src="js/components/link-phone.js"></script>
   <script src="js/components/qr-scanner.js"></script>
   <script src="js/components/update-notice.js"></script>
+  <script src="js/components/support.js"></script>
   <script src="../../shared/ui/group-avatar.js"></script>
   <script src="../../shared/network/qr-pairing.js"></script>
   <script src="../../shared/network/update-check.js"></script>
@@ -311,9 +310,6 @@
   <!-- Hybrid transport (v1.0.0 Part 1): signalling, ordering rules, DataChannel, and the
        renderer-side WAN peer manager. ⚠ Loaded but not yet on the send path — see the note
        in js/network/webrtc-peers.js. -->
-  <script src="../../shared/network/signaling-client.js"></script>
-  <script src="../../shared/network/webrtc-signaling.js"></script>
-  <script src="../../shared/network/webrtc-transport.js"></script>
   <script src="../../shared/legal/consent.js"></script>
   <script src="../../shared/network/transfer.js"></script>
   <script src="../../shared/ui/audio-player.js"></script>

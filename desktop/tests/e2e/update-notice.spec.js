@@ -9,7 +9,8 @@ test('GitHub updates: settings, package selection, verified download and rejecti
  try {
   await page.evaluate(()=>window.SettingsModal.open('about'));
   await expect(page.locator('#settings-btn-check-update')).toHaveText('Check for updates');
-  await expect(page.locator('#ll-auto-update')).not.toBeChecked();
+  await expect(page.locator('#ll-auto-update')).toBeChecked();
+  await page.locator('#ll-auto-update').uncheck();
   await page.locator('#ll-auto-update').check();
   expect(await page.evaluate(()=>window.orbitAPI.dbGetSetting('locallink.updateCheck'))).toBe(true);
   await page.evaluate(()=>{

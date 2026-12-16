@@ -6,9 +6,9 @@ module.exports = function createClipboardManager(store, window, transport) {
   db.exec('CREATE TABLE IF NOT EXISTS local_clipboard(id TEXT PRIMARY KEY,type TEXT NOT NULL,data BLOB NOT NULL,used INTEGER NOT NULL)');
   const prefs = {...{enabled:false, shortcut:'Ctrl+Shift+Space', peer:'', interval:750, limit:200, days:7, images:true, theme:'dark',font:'system',size:'15'}, ...store.getSetting('locallink.clipboard', {})};
   let previous, registered, timer, busy=false, generation=0;
-  let sequence, sampledSequence,hasFiles;
+  let sequence, sampledSequence,hasFiles,ctrlSide;
   if(process.platform==='win32'){
-    try{hasFiles=require('./transfer-win32-'+process.arch+'.node').clipboardHasFiles;}catch{}
+    try{const native=require('./transfer-win32-'+process.arch+'.node');hasFiles=native.clipboardHasFiles;ctrlSide=native.clipboardCtrlSide;}catch{}
   }
   if(process.platform==='win32' && process.arch==='x64'){
     try{sequence=require('../vendor/clipboard-sequence/sequence.node');}
@@ -87,13 +87,17 @@ module.exports = function createClipboardManager(store, window, transport) {
     popup.once('closed',()=>{popup=null;});
     popup.loadFile(path.join(__dirname,'../src/clipboard-history.html'));
   }
+  function onShortcut(){
+    if(prefs.ctrlSide&&registered?.includes('Ctrl+')&&ctrlSide?.()!==prefs.ctrlSide)return;
+    open();
+  }
   function configure(change){
     const next={...prefs,...change};
     if(!next.enabled && registered){
       globalShortcut.unregister(registered);registered=null;
     }else if(next.enabled && registered!==next.shortcut){
       let acquired=false;
-      try{acquired=globalShortcut.register(next.shortcut,open);}catch(error){console.warn('Clipboard shortcut:',error.message);}
+      try{acquired=globalShortcut.register(next.shortcut,onShortcut);}catch(error){console.warn('Clipboard shortcut:',error.message);}
       if(acquired){
         if(registered)globalShortcut.unregister(registered);
         registered=next.shortcut;
@@ -107,7 +111,7 @@ module.exports = function createClipboardManager(store, window, transport) {
     clearInterval(timer);if(prefs.enabled || allowed(prefs.peer)){timer=setInterval(sample,prefs.interval);void sample();}
     return state();
   }
-  function state(){return {...prefs,shortcutFailed:prefs.enabled && registered!==prefs.shortcut,activeShortcut:registered||null};}
+  function state(){return {...prefs,canChooseCtrl:!!ctrlSide,shortcutFailed:prefs.enabled && registered!==prefs.shortcut,activeShortcut:registered||null};}
   configure({});
   ipcMain.handle('ll-clipboard',async(e,{action,value}={})=>{
     if(e.sender!==window()?.webContents && !(e.sender===popup?.webContents && ['list','copy','appearance','thumbnail'].includes(action)))throw Error('Invalid window');
@@ -123,7 +127,13 @@ module.exports = function createClipboardManager(store, window, transport) {
       }
       case 'state':return state();
       case 'enable':return configure({enabled:value===true});
-      case 'shortcut':if(typeof value==='string' && /^(?:(?:Ctrl|Alt|Shift|Super)\+)+(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/i.test(value))return configure({shortcut:value});throw Error('请输入带修饰键的快捷键');
+      case 'ctrlSide':if([0,1,2].includes(value)&&(!value||ctrlSide))return configure({ctrlSide:value});throw Error('Ctrl selection unavailable');
+      case 'shortcut':{
+        const {shortcut,ctrlSide:side}=typeof value==='string'?{shortcut:value,ctrlSide:0}:value||{};
+        if(typeof shortcut!=='string'||!/^(?:(?:Ctrl|Alt|Shift|Super)\+)+(?:[A-Z0-9]|Space|F(?:[1-9]|1[0-2]))$/i.test(shortcut))throw Error('请输入带修饰键的快捷键');
+        if(![0,1,2].includes(side)||(side&&(!ctrlSide||!shortcut.includes('Ctrl+'))))throw Error('Ctrl selection unavailable');
+        return configure({shortcut,ctrlSide:side});
+      }
       case 'interval':if([250,500,750,1000,2000].includes(Number(value)))return configure({interval:Number(value)});throw Error('Invalid clipboard interval');
       case 'limit':if([50,100,200].includes(value))return configure({limit:value});throw Error('Invalid limit');
       case 'peer':if(value && !trusted(value))throw Error('请先信任该设备');return configure({peer:value||''});

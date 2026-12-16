@@ -13,6 +13,9 @@ const common = [
   "!mobile-harness.js",
   "!capacitor.config.json",
   "!tests/**",
+  "!src/js/components/webrtc-call.js",
+  "!src/js/components/wan-connect.js",
+  "!src/js/network/{socket,discovery,transfer,webrtc-peers}.js",
   "!test-results{,-*}/**",
   "!playwright-report/**",
   "!src/icons/frames/**",
@@ -22,6 +25,15 @@ const common = [
   "!playwright.config.*",
   "!src/icons/screenshots/**",
   "!src/icons/app/orbit_banner.png",
+  // The desktop uses crypto.randomUUID and browser WebSockets. The legacy
+  // word filter and its data are not loaded by the desktop renderer.
+  "!node_modules/{bad-words,badwords-list,uuid,ws}{,/**/*}",
+  // Only CommonJS is used by selfsigned and its certificate dependencies.
+  "!node_modules/{pkijs,asn1js}/build/index.es.js",
+  "!node_modules/@peculiar/x509/build/{x509.js,x509.es.js}",
+  // The QR renderer imports dist/qrcode.js directly.
+  "!node_modules/qrcode-generator/dist/!(qrcode.js)",
+  "!node_modules/qrcode-generator/{test,experiment}{,/**/*}",
   "!node_modules/lucide/dist/{cjs,esm}{,/**/*}",
   "!node_modules/lucide/dist/umd/!(lucide.min.js)",
   "!node_modules/better-sqlite3/{src,deps}{,/**/*}",

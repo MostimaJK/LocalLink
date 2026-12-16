@@ -4,6 +4,8 @@ const readline=require('node:readline');
 const db=new DatabaseSync(process.argv[2]||path.join(process.env.APPDATA,'orbit-beta','orbit.db'),{readOnly:true});
 const setting=(key,fallback=false)=>JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value??JSON.stringify(fallback));
 const tools=[
+ ['search_workspace','Search the read-only folder granted by a paired remote device',{peerId:'string',query:'string'}],
+ ['pull_workspace_file','Request a file using a one-time search ticket (5 minutes)',{peerId:'string',ticket:'string'}],
  ['search_local_files','Search filenames within the configured local folder. Results include path, size and modified timestamp.',{query:'string'}],
  ['list_send_devices','List online paired devices for sending files',{}],
  ['send_local_file','Send one file within the configured scope to an online paired device without sender confirmation. The receiver applies its own acceptance settings.',{path:'string',peerId:'string'}],
@@ -11,13 +13,13 @@ const tools=[
  ['list_received_items','List shared inbox items, newest first',{peerId:'string',after:'integer',before:'integer',kind:'string',offset:'integer'}],
  ['read_message','Read one shared incoming message',{id:'string'}],
  ['read_attachment','Read one shared incoming image or text file (up to 8 MiB)',{id:'string'}]
-].map(([name,description,fields])=>({name,description,inputSchema:{type:'object',properties:Object.fromEntries(Object.entries(fields).map(([k,type])=>[k,{type}])),required:name==='send_local_file'?['path','peerId']:name==='search_local_files'?['query']:fields.id?['id']:[],additionalProperties:false}}));
+].map(([name,description,fields])=>({name,description,inputSchema:{type:'object',properties:Object.fromEntries(Object.entries(fields).map(([k,type])=>[k,{type}])),required:name.includes('workspace')?Object.keys(fields):name==='send_local_file'?['path','peerId']:name==='search_local_files'?['query']:fields.id?['id']:[],additionalProperties:false}}));
 const allowed=` FROM locallink_transfers t WHERE direction='incoming' AND status='received' AND
  (EXISTS(SELECT 1 FROM settings WHERE key='agent.item.'||t.id AND value='true')
  OR (json_extract(payload,'$.authenticated')=1 AND EXISTS(SELECT 1 FROM settings WHERE key='agent.peer.'||t.peerId AND value='true')))`;
 const text=value=>({content:[{type:'text',text:typeof value==='string'?value:JSON.stringify(value)}]});
 async function call(name,args){
- if(['search_local_files','list_send_devices','send_local_file'].includes(name)){
+ if(['search_workspace','pull_workspace_file','search_local_files','list_send_devices','send_local_file'].includes(name)){
    if(!setting('agent.enabled')||!setting('agent.search',true))throw Error('MCP file search disabled');
    const bridge=setting('agent.bridge');
    if(!bridge)throw Error('Open LocalLink first');
@@ -59,7 +61,10 @@ async function call(name,args){
   return image?{content:[{type:'image',mimeType:image,data:data.toString('base64')}]}:text(data.toString('utf8'));
  }finally{fs.closeSync(fd);}
 }
-readline.createInterface({input:process.stdin}).on('line',async line=>{
+if(process.argv[3]==='--cli'){
+ const [name,json]=process.argv.slice(4);
+ call(name,JSON.parse(json)).then(r=>console.log(r.content[0].text)).catch(e=>{console.error(e.message);process.exitCode=1;});
+}else readline.createInterface({input:process.stdin}).on('line',async line=>{
  let m;try{m=JSON.parse(line);}catch{return;}
  if(m.id==null)return;
  let result,error;

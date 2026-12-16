@@ -1,6 +1,8 @@
 'use strict';
 const assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs');
+let hotkey,handle,side=0,opened=0;
+const sender={};
 let sample,files=false,seq=1,reads=0,writes=0,current;
 const sent=[],id='localsend:desktop';
 const peer={deviceType:'desktop',protocol:'https',locallink:{clipboard:1}};
@@ -14,22 +16,26 @@ function copy(content,types=['text/plain']){
  seq++;
  current={types,getType:async()=>new Blob([content])};
 }
-const electron={app:{once(){}},ipcMain:{handle(){}},clipboard:{
+const electron={app:{once(){}},ipcMain:{handle(_,fn){handle=fn;}},
+ globalShortcut:{register(_,fn){hotkey=fn;return true;},unregister(){}},
+ screen:{getCursorScreenPoint(){},getDisplayNearestPoint(){return {workArea:{x:0,y:0,width:800,height:600}};}},
+ BrowserWindow:class{constructor(){opened++;}focus(){opened++;}on(){}once(){}loadFile(){}},
+ clipboard:{
  async read(){reads++;return [current];},
  async write(){writes++;}
 },ClipboardItem:class{}};
-const sandbox={module:{},setInterval(fn){sample=fn;},clearInterval(){},Buffer,Blob,AbortSignal,console,
+const sandbox={__dirname,module:{},setInterval(fn){sample=fn;},clearInterval(){},Buffer,Blob,AbortSignal,console,
  process:{platform:'win32',arch:'x64'},
  require(name){
   if(name==='electron')return electron;
   if(name.includes('sequence.node'))return ()=>seq;
-  if(name.includes('transfer-win32'))return {clipboardHasFiles:()=>files};
+  if(name.includes('transfer-win32'))return {clipboardHasFiles:()=>files,clipboardCtrlSide:()=>side};
   return require(name);
  }};
 (async()=>{
  copy('existing clipboard');
  vm.runInNewContext(fs.readFileSync(require.resolve('../lib/clipboard-manager'),'utf8'),sandbox);
- const manager=sandbox.module.exports(store,()=>null,()=>transport);
+ const manager=sandbox.module.exports(store,()=>({webContents:sender}),()=>transport);
  await new Promise(r=>setImmediate(r));
  assert.equal(sent.length,0);
  await sample();assert.equal(reads,1);
@@ -47,5 +53,14 @@ const sandbox={module:{},setInterval(fn){sample=fn;},clearInterval(){},Buffer,Bl
  copy('hello');await sample();assert.equal(sent.length,2);
  assert.equal(await manager.receive(id,{type:'image/png',data:'AAAA'}),false);
  assert.equal(writes,1);
+ await handle({sender},{action:'enable',value:true});
+ for(const value of [1,2,0]){
+  await handle({sender},{action:'ctrlSide',value});
+  for(side of [1,2,3]){
+   const before=opened;hotkey();
+   assert.equal(opened-before,Number(!value||value===side));
+  }
+ }
+ console.log('PASS Ctrl left, right, either and both pressed');
  console.log('PASS baseline, sequence, Explorer, URI list, size limits, desktop-only, duplicate and echo suppression');
 })().catch(e=>{console.error(e);process.exitCode=1;});
