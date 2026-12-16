@@ -130,6 +130,30 @@ window.LocalLinkDevices = {
     });
     document.querySelectorAll('[data-trust-editor]').forEach(section=>this.renderTrust(section,section._peer));
   },
+  async workspaceList(){
+    const t=window.LocalSendPanel.text;
+    const dialog=document.createElement('dialog');
+    dialog.className='ll-read-access';
+    dialog.innerHTML=`<h2>${t('唯讀共享','只读共享','Read-only sharing')}</h2><p role="status"></p>
+      <div class="ll-access-list"></div><div class="ll-device-actions"><button>${t('關閉','关闭','Close')}</button></div>`;
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);dialog.showModal();
+    const status=dialog.querySelector('[role=status]');
+    try{
+      const peers=(await window.orbitAPI.invoke('locallink-list-trusted')).filter(p=>/^localsend:[0-9a-f]{64}$/.test(p.peerId));
+      if(!dialog.open)return;
+      status.textContent=peers.length?t('選擇裝置以管理授權','选择设备以管理授权','Choose a device to manage access'):t('請先配對一台電腦','请先配对一台电脑','Pair a computer first');
+      for(const item of peers){
+        const peer=window.store.getState().friends.find(p=>p.userId===item.peerId)||{userId:item.peerId,username:item.alias||item.peerId};
+        const b=document.createElement('button'),hint=document.createElement('small');
+        b.textContent=this.name(peer);
+        hint.textContent=item.peerId.slice(-10)+' ›';b.append(hint);
+        b.onclick=()=>this.workspaceAccess(peer);
+        dialog.querySelector('.ll-access-list').append(b);
+      }
+    }catch(error){status.textContent=error.message;}
+  },
   async workspaceAccess(peer) {
     const t=window.LocalSendPanel.text;
     const dialog=document.createElement('dialog');

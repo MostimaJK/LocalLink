@@ -378,49 +378,6 @@ dialog.ll-support-qr button:focus-visible {outline:2px solid var(--text-muted);o
 .ll-theme-segments input[type=radio] {position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
 .ll-scale-control output {font-size:13px;font-variant-numeric:tabular-nums;min-width:40px;text-align:right}
 
-/* Shared folder preview */
-dialog.ws-demo{margin:auto;padding:0;width:min(572px,94vw);max-height:92vh;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:24px;corner-shape:squircle;box-shadow:0 24px 80px #0005;font-size:14px}
-.ws-demo::backdrop{background:#0008;backdrop-filter:blur(4px)}
-.ws-demo :is(header,footer,.ws-line,b,.ws-file,button){display:flex;align-items:center;gap:9px}
-.ws-demo header{padding:20px 24px 0}
-.ws-demo h2{font-size:21px;margin:0}
-.ws-demo main{padding:18px 24px;max-height:calc(92vh - 116px);overflow:auto}
-.ws-demo footer{padding:0 24px 20px;font-size:12px}
-.ws-demo :is(small,footer,p,.ws-path,.ws-bottom,.ws-file span:last-child){color:var(--text-secondary)}
-.ws-demo small{background:var(--bg-hover);padding:4px 9px;border-radius:20px}
-.ws-demo section{padding:14px 18px;background:var(--bg-base);border:1px solid var(--border-subtle);border-radius:18px;margin:14px 0}
-.ws-demo section:last-child{margin-bottom:0}
-.ws-demo svg{width:16px;height:16px;flex:none}
-.ws-demo b{font-size:16px;overflow-wrap:anywhere}
-.ws-demo b svg{color:var(--accent-primary);width:21px;height:21px}
-.ws-demo button{border-radius:11px;background:var(--bg-hover);color:inherit;padding:0 13px;height:34px;font-size:13px;cursor:pointer}
-.ws-demo button.square{background:transparent;color:var(--text-secondary);padding:0 9px}
-.ws-demo button:hover{background:var(--border-strong)}
-.ws-demo button.primary{background:#086ada;color:white}
-.ws-demo button:disabled{opacity:.45}
-.ws-demo :is(header button,.ws-line>button:first-of-type,.ws-file span:last-child,.ws-segments){margin-left:auto}
-.ws-demo header button:first-child,.ws-demo button.danger{margin-left:0}
-.ws-demo .danger{color:var(--accent-danger)}
-.ws-demo .ws-path{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;overflow-wrap:anywhere;margin:10px 0 14px;font-size:13px}
-.ws-demo .ws-bottom{border-top:1px solid var(--border-subtle);padding-top:12px;font-size:13px;flex-wrap:wrap}
-.ws-demo .pending{color:#d88c2a}
-.ws-demo .done{color:#32af79}
-.ws-demo form section>label:not([hidden]){display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0}
-.ws-demo form input:not([type=radio]),.ws-demo .ll-select{width:56%;background:var(--bg-surface);border-radius:10px;color:inherit}
-.ws-demo form input:not([type=radio]){padding:10px}
-.ws-demo .ws-segments{display:flex;background:var(--bg-surface);border-radius:24px;padding:3px}
-.ws-segments label{position:relative;padding:6px 14px;border-radius:20px}
-.ws-segments input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.ws-segments label:has(:checked){background:var(--border-strong)}
-.ws-segments label:has(:focus-visible){outline:1px solid currentColor}
-.ws-demo .ws-file{padding:12px 0}
-.ws-demo .ws-file+.ws-file{border-top:1px solid var(--border-subtle)}
-.ws-demo p{font-size:13px;margin:12px 0}
-.ws-demo header button.square:first-child,.ws-demo .ws-line button.danger{margin-left:0}
-.ws-demo form input:not([type=radio]){border:1px solid var(--border-subtle);outline-color:var(--text-secondary)}
-.ws-demo .ws-file input[type=checkbox]{margin-left:6px}
-.ws-demo .ws-file span:last-child{text-align:right;min-width:62px}
-
 /* Device details */
 #device-details-dialog,dialog.ll-read-access{margin:auto;width:min(514px,94vw);padding:0;max-height:92vh;overflow:hidden;background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:20px}
 #device-details-dialog::backdrop,.ll-read-access::backdrop{background:#0008;backdrop-filter:blur(4px)}
@@ -453,3 +410,8 @@ dialog.ll-read-access{padding:22px;overflow:auto;overflow-wrap:anywhere}
 .ll-read-access .ll-device-actions{display:flex;gap:10px;justify-content:flex-end}
 @media(max-width:480px){.ll-detail-fields{grid-template-columns:1fr}}
 #device-details-dialog #device-alias:focus-visible{outline:1px solid var(--text-muted)!important;outline-offset:0!important;box-shadow:none!important}
+
+.ll-read-access .ll-access-list {display:grid;gap:8px;max-height:60vh;overflow:auto}
+.ll-read-access .ll-access-list button {display:flex;align-items:center;justify-content:space-between;gap:14px;text-align:left;padding:14px;background:var(--bg-base);border-radius:12px;color:inherit}
+.ll-read-access .ll-access-list button:hover {background:var(--bg-hover)}
+.ll-read-access .ll-access-list small {flex:none;color:var(--text-secondary)}
