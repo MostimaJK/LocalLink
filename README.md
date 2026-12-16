@@ -25,7 +25,7 @@ Latest published build · **[LocalLink 1.4.0](https://github.com/MostimaJK/Local
 
 - **Windows integration.** Send files from Explorer, start in the background at sign-in and record left or right Ctrl for clipboard history. Choose Setup for regular use or run Portable directly.
 - **Read-only sharing.** Right-click a paired device and choose **Manage read-only sharing** to grant or revoke access. The peer can search and download eligible files. CLI and MCP share access permissions.
-- **Transfers → Read-only sharing** lists paired computers. Each can access one authorized folder. Changes are not synchronized automatically.
+- **Transfers → Read-only sharing** lists paired computers. Each can access one authorized folder. Changes are not synchronized automatically. Use [CLI or MCP](docs/preview-1.4.0.md#跨设备取文件) to search and request files.
 - **Updates.** Daily checks are enabled by default. The title bar shows Update only when a newer release is available. Manage checks in Settings → About.
 
 ### Transfer features
