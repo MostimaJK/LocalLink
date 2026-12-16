@@ -12,12 +12,12 @@
 
 ## 下載
 
-| 平台 | 下載 |
-| --- | --- |
-| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) |
-| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) |
+| 平台 | 下載 | 大小 |
+| --- | --- | ---: |
+| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) | 109.5 MiB |
+| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) | 109.3 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) | 125.4 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) | 131.9 MiB |
 
 [SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
 

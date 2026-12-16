@@ -12,12 +12,12 @@ Latest published build · **[LocalLink 1.5.0](https://github.com/MostimaJK/Local
 
 ## Download
 
-| Platform | Download |
-| --- | --- |
-| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) |
-| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) |
+| Platform | Download | Size |
+| --- | --- | ---: |
+| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) | 109.5 MiB |
+| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) | 109.3 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) | 125.4 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) | 131.9 MiB |
 
 [SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
