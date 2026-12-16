@@ -6,7 +6,7 @@
 
 [手機端預覽](mobile/locallink/README.md) · 使用手機瀏覽器掃描電腦上的 QR 碼即可配對，不必安裝 App。
 
-已發行版本 · **[LocalLink 1.3.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.3.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.3.0.md)
+已發行版本 · **[LocalLink 1.4.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.4.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.4.0.md)
 
 ![LocalLink 1.2.5 深色模式中的檔案收發記錄](docs/screenshots/desktop-125-zh-Hant.png)
 
@@ -14,14 +14,21 @@
 
 | 平台 | 下載 | 大小 |
 | --- | --- | ---: |
-| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-Setup-1.3.0.exe) | 120.2 MiB |
-| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-Portable.exe) | 109.6 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-arm64.dmg) | 125.9 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-x64.dmg) | 132.5 MiB |
+| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-Setup-1.4.0.exe) | 109.5 MiB |
+| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-Portable.exe) | 109.3 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-arm64.dmg) | 125.4 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-x64.dmg) | 131.9 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
 
-## 1.3.0 更新重點
+## 1.4.0 更新重點
+
+- **Windows 桌面整合**。從檔案總管傳送檔案，設定登入後在背景啟動，錄製剪貼簿快捷鍵時可區分左右 Ctrl。長期使用建議安裝版，臨時使用可直接執行免安裝版。
+- **唯讀共享**。在已配對的裝置上按右鍵，選擇「管理唯讀共享」來授權或撤銷資料夾存取。對方可搜尋及下載授權範圍內的檔案。CLI 與 MCP 共用權限。
+- **同步預覽**。「設定共享資料夾」只使用暫存範例，不會同步或備份真實檔案。
+- **更新提示**。預設每天自動檢查一次，偵測到新版本時才顯示標題列按鈕。可在「設定 → 關於」關閉。
+
+### 傳輸功能
 
 - **傳輸與校驗。** 可暫停及續傳相容的傳輸批次。支援新版 Rust 模組的 Windows x64 裝置間使用 BLAKE3，其他桌面傳輸沿用 SHA-256。
 - **離線佇列。** 拖曳排列收藏裝置。選取離線裝置並加入檔案，上線後會自動開始傳送。可在傳輸中心管理佇列。
@@ -39,7 +46,7 @@ Windows 安裝版可在「設定 → 關於 → 檢查更新」選擇「下載�
 
 - **找檔並傳送**：點選對話中的放大鏡搜尋本機檔案或資料夾。Windows x64 可使用現有的 Everything 索引或隨附的引擎。
 - **找回複製過的內容**：在「設定 → 剪貼簿」開啟本機歷史，以自訂快捷鍵搜尋文字與圖片縮圖。裝置間共享可獨立啟用。
-- **讓 AI 處理收件**：從「設定 → MCP」複製設定至本機 stdio 用戶端，即可讀取已授權的項目或請求傳送檔案。
+- **讓 AI 處理收件**：從「設定 → AI 存取」複製設定至本機 stdio 用戶端，即可讀取已授權的項目或請求傳送檔案。
 - **連接手機與管理傳輸**：手機可掃描 QR 碼加入分享；桌面端可選擇傳輸路線、測速，並在接收清單中多選檔案。
 
 ![英文版剪貼簿設定，包含快捷鍵、偵測間隔與外觀選項](docs/screenshots/clipboard-settings-en.png)
@@ -71,6 +78,6 @@ Windows x64 打包需要 Node.js 22 以上版本、穩定版 Rust（MSVC）、Vi
 
 ## 限制
 
-桌面傳輸已解除檔案與資料夾項目數量上限，預設超過 10 GB 的批次須手動確認，門檻可在設定中調整。桌面版直接傳送資料夾內的檔案並還原相對路徑，略過空資料夾；請更新兩端以支援目錄直傳。相容的 HTTPS 裝置間可續傳至少 1 MiB 的檔案，通話仍在舊協定。已在本機透過 HTTPS 驗證 1.2.3 與 1.2.5 雙向傳輸超過 10 GiB 的檔案，實際速度取決於網路和裝置。本次提供 Windows x64 與兩種 Mac 架構的桌面程式。
+桌面傳輸已解除檔案與資料夾項目數量上限，預設超過 10 GB 的批次須手動確認，門檻可在設定中調整。桌面版直接傳送資料夾內的檔案並還原相對路徑，略過空資料夾；請更新兩端以支援目錄直傳。相容的 HTTPS 裝置間可續傳至少 1 MiB 的檔案。1.4.0 已移除舊版通話協定。已在本機透過 HTTPS 驗證 1.2.3 與 1.2.5 雙向傳輸超過 10 GiB 的檔案，實際速度取決於網路和裝置。本次提供 Windows x64 與兩種 Mac 架構的桌面程式。
 
 基於 Orbit 開發，靈感來自 LocalSend，無官方關聯。保留 [MIT 授權](LICENSE) 與 [第三方聲明](desktop/THIRD-PARTY-NOTICES.txt)。另見 [Rust 授權聲明](desktop/RUST-NOTICES.txt) 與 [Google Sans 授權](desktop/src/fonts/google-sans/OFL.txt)。

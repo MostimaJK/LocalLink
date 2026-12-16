@@ -6,7 +6,7 @@ Share files, folders and text between Windows and Mac computers on the same loca
 
 [Mobile preview](mobile/locallink/README.md) · Scan the desktop QR code to pair a mobile browser without installing an app.
 
-Latest published build · **[LocalLink 1.3.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.3.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.3.0.md)
+Latest published build · **[LocalLink 1.4.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.4.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.4.0.md)
 
 ![Sent and received files in LocalLink 1.2.5](docs/screenshots/desktop-125-en.png)
 
@@ -14,14 +14,21 @@ Latest published build · **[LocalLink 1.3.0](https://github.com/MostimaJK/Local
 
 | Platform | Download | Size |
 | --- | --- | ---: |
-| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-Setup-1.3.0.exe) | 120.2 MiB |
-| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-Portable.exe) | 109.6 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-arm64.dmg) | 125.9 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/LocalLink-1.3.0-x64.dmg) | 132.5 MiB |
+| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-Setup-1.4.0.exe) | 109.5 MiB |
+| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-Portable.exe) | 109.3 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-arm64.dmg) | 125.4 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/LocalLink-1.4.0-x64.dmg) | 131.9 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.3.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
-## What's new in 1.3.0
+## What's new in 1.4.0
+
+- **Windows integration.** Send files from Explorer, start in the background at sign-in and record left or right Ctrl for clipboard history. Choose Setup for regular use or run Portable directly.
+- **Read-only sharing.** Right-click a paired device and choose **Manage read-only sharing** to grant or revoke access. The peer can search and download eligible files. CLI and MCP share access permissions.
+- **Folder sync preview.** The Shared folders screen uses temporary sample data. It does not sync or back up real files.
+- **Updates.** Daily checks are enabled by default. The title bar shows Update only when a newer release is available. Manage checks in Settings → About.
+
+### Transfer features
 
 - **Transfers.** Pause and resume compatible batches. Windows x64 peers with the new Rust module use BLAKE3. Other desktop transfers retain SHA-256.
 - **Offline queue.** Drag favorites to reorder them. Select files for an offline device and manage the queue in the transfer center. Delivery starts when the device returns.
@@ -39,7 +46,7 @@ In the Windows Setup edition, open **Settings → About → Check for updates** 
 
 - **Find a file and send it.** Use the magnifying glass in a conversation to search local files and folders. Windows x64 can reuse an existing Everything index or use the bundled engine.
 - **Recall something you copied.** Enable local history in **Settings → Clipboard**. A customizable global shortcut opens a searchable list of text and image previews. Clipboard sharing works independently.
-- **Work with an AI agent.** Copy the configuration from **Settings → MCP** into a local stdio client to read authorized items or request a file transfer.
+- **Work with an AI agent.** Copy the configuration from **Settings → AI access** into a local stdio client to read authorized items or request a file transfer.
 - **Connect phones and manage transfers.** Invite phones by QR code, select a network route per computer, test its bandwidth and manage received files with multi-selection.
 
 ![Clipboard settings with shortcut, detection interval and appearance controls](docs/screenshots/clipboard-settings-en.png)
@@ -72,7 +79,7 @@ The manual **Build and test macOS candidates** workflow builds on both architect
 
 ## Limitations
 
-Desktop folder transfers and file batches have no fixed entry count. Incoming batches above 10 GB require confirmation by default, including trusted devices. The threshold is configurable. Desktop builds send folder contents directly with relative paths and skip empty folders. Update both LocalLink peers for directory support. Compatible HTTPS peers can resume interrupted files of at least 1 MiB. A completed file can be acknowledged on retry. Calls remain in the legacy transport. Local HTTPS tests between 1.2.3 and 1.2.5 verified transfers over 10 GiB in both directions. Real-world speeds depend on the network and devices. No mobile binaries.
+Desktop folder transfers and file batches have no fixed entry count. Incoming batches above 10 GB require confirmation by default, including trusted devices. The threshold is configurable. Desktop builds send folder contents directly with relative paths and skip empty folders. Update both LocalLink peers for directory support. Compatible HTTPS peers can resume interrupted files of at least 1 MiB. A completed file can be acknowledged on retry. Version 1.4.0 removes the legacy calling transport. Local HTTPS tests between 1.2.3 and 1.2.5 verified transfers over 10 GiB in both directions. Real-world speeds depend on the network and devices. No mobile binaries.
 
 ## Licensing
 

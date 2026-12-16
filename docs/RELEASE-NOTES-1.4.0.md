@@ -7,3 +7,5 @@
 - **共享文件夹同步为交互预览**，使用临时示例数据，不会同步、删除或备份真实项目。实际文件共享请使用「管理只读共享」或手动传输。
 
 Windows x64 Setup and Portable builds are unsigned. Folder sync is a UI demo only. Use read-only sharing or manual transfers for real files.
+
+macOS · Apple silicon (arm64) / Intel (x64). Ad-hoc signed, not notarized. Verify downloaded files against SHA256SUMS.txt.
