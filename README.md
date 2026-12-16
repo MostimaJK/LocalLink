@@ -21,6 +21,12 @@ Latest published build · **[LocalLink 1.4.0](https://github.com/MostimaJK/Local
 
 [SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.4.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
+## 1.5.0 development build (unreleased)
+
+- **Read-only sharing.** Right-click a paired device and choose **Set up shared folders** to grant or revoke access. The peer can search and download eligible files. CLI and MCP share access permissions.
+- **Transfers → Shared folders** lists paired computers. Choose local folders and edit their share names before granting read-only access. Changes are not synchronized automatically. Use [CLI or MCP](docs/preview-1.4.0.md#跨设备取文件) to search and request files.
+- **Two-way sync.** Run the development build and approve access on both computers. Review the first transfer. Conflicts and deletions are skipped. Scheduled checks compare files only. Start with a test folder.
+
 ## What's new in 1.4.0
 
 - **Windows integration.** Send files from Explorer, start in the background at sign-in and record left or right Ctrl for clipboard history. Choose Setup for regular use or run Portable directly.

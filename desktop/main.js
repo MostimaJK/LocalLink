@@ -1536,7 +1536,7 @@ app.whenReady().then(async () => {
           staging, dataDir: app.getPath('userData'), receiveDir: globalDb.getSetting('locallink.receiveDir',path.join(app.getPath('downloads'),'LocalLink')),
           // No product capacity cap; transport validates safe integer byte counts.
           bandwidth: globalDb.getSetting('locallink.bandwidth', {}),
-          clipboardManager:clips,workspace:(id,body)=>remoteWorkspace(id,body),
+          clipboardManager:clips,workspace:(id,body)=>body.action==='folder-link'?links.remote(id,body):remoteWorkspace(id,body),
           canTestSpeed:id=>globalDb.getSetting('locallink.trust.'+id,{}).paired===true,
           alias: () => currentIdentity.username,
           peer: peer => emit('locallink-lan-seen', peer),
@@ -1682,7 +1682,7 @@ app.whenReady().then(async () => {
     return {ok:false};
   });
   function saveDeviceTrust(peerId, value) {
-    if(!value.paired){clips.revoke(peerId);globalDb.setSetting('ll.workspace.'+peerId,null);}
+    if(!value.paired){globalDb.setSetting('ll.links.'+peerId,[]);clips.revoke(peerId);globalDb.setSetting('ll.workspace.'+peerId,null);}
     globalDb.setSetting('locallink.trust.'+peerId,value);
     if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('locallink-trust-changed',{peerId});
   }
@@ -2082,26 +2082,90 @@ app.whenReady().then(async () => {
     return finder.searchComputer(query,searchBackend(),manualSearch.signal);
   });
   const workspace=require('./lib/workspace.cjs');
-  const workspaceGrant=id=>globalDb.getSetting('locallink.trust.'+id,{}).paired===true?globalDb.getSetting('ll.workspace.'+id,null):null;
+  function workspaceGrant(id){
+    if(globalDb.getSetting('locallink.trust.'+id,{}).paired!==true)return null;
+    const saved=globalDb.getSetting('ll.workspace.'+id,null);
+    if(!saved)return null;
+    return saved.folders?saved:{id:saved.id,folders:[{...saved,name:path.basename(saved.root)}]};
+  }
   const remoteWorkspace=workspace.service(workspaceGrant,async(id,file)=>{
     const peer=localSendInstance?.peers.get(id);
     if(peer?.protocol!=='https'||peer.id!==id||!workspaceGrant(id))throw Error('Unavailable');
     return sendPaths(id,[file],null,null,null,'dispatch');
   });
-  ipcMain.handle('ll-workspace',async(event,{id,action})=>{
-    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame||!/^localsend:[0-9a-f]{64}$/.test(id))throw Error('Invalid request');
-    if(action==='remove')globalDb.setSetting('ll.workspace.'+id,null);
-    if(action==='grant'){
-      const trust=globalDb.getSetting('locallink.trust.'+id,{});
-      if(!trust.paired)throw Error('Pair this device first');
-      const picked=await dialog.showOpenDialog(mainWindow,{properties:['openDirectory']});
-      if(!picked.canceled){
-        const grant=await workspace.grant(picked.filePaths[0]);
-        const choice=await dialog.showMessageBox(mainWindow,{type:'warning',message:llText('允許對方搜尋並下載此目錄的檔案？','允许对方搜索并下载此目录的文件？','Allow searches and downloads from this directory?'),detail:[trust.alias,id,grant.root,llText('包含子目錄，無須逐次確認。','包含子目录，无需逐次确认。','Includes subfolders without further prompts.')].join('\n'),buttons:[llText('取消','取消','Cancel'),llText('允許唯讀','允许只读','Allow read-only')],defaultId:0,cancelId:0});
-        if(choice.response===1&&globalDb.getSetting('locallink.trust.'+id,{}).paired)globalDb.setSetting('ll.workspace.'+id,grant);
+  const links=require('./lib/folder-links.cjs').create(globalDb,async(id,msg)=>{
+    const peer=localSendInstance?.peers.get(id);
+    if(peer?.protocol!=='https'||peer.id!==id||'localsend:'+peer.fingerprint!==id)throw Error('设备离线，请重新搜索设备');
+    return localSendInstance.request(peer,'ll-workspace',{action:'folder-link',...msg},null,{timeout:['manifest','receive'].includes(msg.op)?600000:15000});
+  },peerId=>mainWindow?.webContents.send('ll-folder-invite',peerId),path.join(app.getPath('userData'),'folder-versions'),data=>mainWindow?.webContents.send('ll-sync-progress',data));
+  let checkingLinks=false;
+  setInterval(async()=>{
+    if(checkingLinks||!localSendInstance||updatePreparing)return;
+    checkingLinks=true;
+    try{
+      for(const [id,peer] of localSendInstance.peers){
+        if(peer.protocol!=='https'||!globalDb.getSetting('locallink.trust.'+id,{}).paired)continue;
+        await links.checkDue(id);
       }
+    }catch(error){console.warn('Folder check:',error.message)}
+    finally{checkingLinks=false}
+  },30000).unref();
+  const pendingFolders=new Map();
+  ipcMain.handle('ll-folder-links',async(event,{peerId,op,id,name,invite,token,interval,value,selected})=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame||!/^localsend:[0-9a-f]{64}$/.test(peerId))throw Error('Invalid request');
+    const folder=token?pendingFolders.get(peerId):undefined;
+    if(token&&folder?.id!==token)throw Error('目录选择已过期');
+    if(['new','accept'].includes(op)&&(!folder||token!==folder.id))throw Error('请重新选择目录');
+    const item=globalDb.getSetting('ll.links.'+peerId,[]).find(i=>i.id===id);
+    if(op==='allow'&&value===true){
+      const choice=await dialog.showMessageBox(mainWindow,{type:'warning',buttons:['取消','允许双向同步'],cancelId:0,defaultId:0,
+        message:'允许这台已配对设备读写所选目录？',detail:[globalDb.getSetting('locallink.trust.'+peerId,{}).alias,peerId,item.folder.root,'对方可以读取、新增和更新文件。仅授权可信项目目录，更新前将保留旧版本。'].join('\n')});
+      if(choice.response!==1)return null;
     }
-    return workspaceGrant(id)?.root||'';
+    const result=await links.local(peerId,{op,id,name,invite,interval,value,selected,folderId:item?.folder?.id},folder);
+    if(token&&folder?.id===token)pendingFolders.delete(peerId);
+    return result;
+  });
+  ipcMain.handle('ll-workspace',async(event,{id,action,folderId,name,token,location})=>{
+    if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame||!/^localsend:[0-9a-f]{64}$/.test(id))throw Error('Invalid request');
+    const trust=globalDb.getSetting('locallink.trust.'+id,{});
+    if(!trust.paired)throw Error('Pair this device first');
+    const before=workspaceGrant(id);
+    const folders=before?.folders||[];
+    if(action==='pick'||action==='resolve'){
+      if(action==='pick'){
+        const picked=await dialog.showOpenDialog(mainWindow,{properties:['openDirectory']});
+        if(picked.canceled)return null;
+        location=picked.filePaths[0];
+      }
+      if(typeof location!=='string'||!path.isAbsolute(location)||/^[\\/]{2}/.test(location)||
+        (process.platform==='win32'&&!/^[a-z]:[\\/]/i.test(location)))throw Error('请输入本机文件夹的完整路径');
+      const grant=await workspace.grant(location).catch(()=>{throw Error('目录不可用，请检查路径和访问权限')});
+      pendingFolders.set(id,grant);
+      return {token:grant.id,root:grant.root,name:path.basename(grant.root)};
+    }
+    if(action==='cancel'){if(pendingFolders.get(id)?.id===token)pendingFolders.delete(id);return;}
+    if(action==='remove'||action==='save'){
+      const index=folders.findIndex(f=>f.id===folderId);
+      if((folderId||action==='remove')&&index<0)throw Error('Folder unavailable');
+      if(action==='remove')folders.splice(index,1);
+      else{
+        if(typeof name!=='string'||!name.trim()||name.length>128||/[\x00-\x1f/\\]/.test(name))throw Error(llText('請檢查共享名稱','请检查共享名称','Invalid folder name'));
+        const grant=token?pendingFolders.get(id):folders[index];
+        if(!grant||(token&&grant.id!==token))throw Error('Select the folder again');
+        if(folders.some((f,i)=>i!==index&&(f.identity===grant.identity||f.name.toLowerCase()===name.trim().toLowerCase())))throw Error(llText('資料夾或名稱已存在','文件夹或名称已存在','Folder or name already shared'));
+        if(token){
+        const choice=await dialog.showMessageBox(mainWindow,{type:'warning',message:llText('允許對方搜尋並下載此目錄的檔案？','允许对方搜索并下载此目录的文件？','Allow searches and downloads from this directory?'),detail:[trust.alias,id,grant.root,llText('包含子目錄，無須逐次確認。','包含子目录，无需逐次确认。','Includes subfolders without further prompts.')].join('\n'),buttons:[llText('取消','取消','Cancel'),llText('允許唯讀','允许只读','Allow read-only')],defaultId:0,cancelId:0});
+          if(choice.response!==1)return null;
+          if((await workspace.grant(grant.root)).identity!==grant.identity)throw Error('Folder changed');
+          pendingFolders.delete(id);
+        }
+        folders[index<0?folders.length:index]={...grant,name:name.trim()};
+      }
+      if(!globalDb.getSetting('locallink.trust.'+id,{}).paired||workspaceGrant(id)?.id!==before?.id)throw Error('Access changed');
+      globalDb.setSetting('ll.workspace.'+id,folders.length?{id:require('node:crypto').randomUUID(),folders}:null);
+    }
+    return folders.map(({id,name,root})=>({id,name,root}));
   });
   const eligiblePeers=()=>Array.from(localSendInstance?.peers.values()||[]).filter(p=>p.protocol==='https' &&
     Date.now()-p.seen<45000 && globalDb.getSetting('locallink.trust.'+p.id,{}).paired===true);

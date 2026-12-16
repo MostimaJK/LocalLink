@@ -1,0 +1,22 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const test=require('node:test');
+test('scheduled checks respect the interval, manual mode and pause',async t=>{
+ const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ll-timer-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const folder=await require('../lib/workspace.cjs').grant(root);
+ const record={state:'linked',id:folder.id,folder,interval:15,attempted:Date.now()};
+ const data=new Map([['ll.links.peer',[record]],['locallink.trust.peer',{paired:true}]]);
+ const db={getSetting:k=>data.get(k),setSetting:(k,v)=>data.set(k,v)};
+ let calls=0;
+ const service=require('../lib/folder-links.cjs').create(db,async()=>{calls++;return {files:[]}});
+ await service.checkDue('peer');assert.equal(calls,0);
+ record.attempted-=16*60000;
+ await service.checkDue('peer');await service.checkDue('peer');assert.equal(calls,1);
+ await service.local('peer',{id:record.id,op:'pause'});
+ data.get('ll.links.peer')[0].attempted=0;
+ await service.checkDue('peer');assert.equal(calls,1);
+ await service.local('peer',{id:record.id,op:'pause'});
+ await service.local('peer',{id:record.id,op:'edit',interval:0,name:'Local'});
+ data.get('ll.links.peer')[0].attempted=0;
+ await service.checkDue('peer');assert.equal(calls,1);
+});

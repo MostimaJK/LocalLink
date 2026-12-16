@@ -23,33 +23,40 @@ function service(permission,send){
   if(!access||busy.has(peer))deny();
   busy.add(peer);
   try{
-   const {root,id}=access;
-   if((await check(root,true)).identity!==access.identity)deny();
+   const {id}=access,folders=access.folders||[access];
    if(body.action==='pull'){
     const session=sessions.get(peer),file=session?.files.get(body.ticket);
     if(!file||session.id!==id||session.until<Date.now())deny();
     session.files.delete(body.ticket);
+    const folder=folders.find(f=>f.id===file.folderId);
+    if(!folder||(await check(folder.root,true)).identity!==folder.identity)deny();
     if((await check(file.path,false)).identity!==file.identity||permission(peer)?.id!==id)deny();
     const result=await send(peer,file);
     if(!result.ok)deny();
     return {delivered:true,name:file.name};
    }
    if(body.action!=='search'||typeof body.query!=='string'||body.query.length>160)deny();
-   const q=body.query.toLowerCase(),files=new Map(),items=[],dirs=[root];
+   const q=body.query.toLowerCase(),files=new Map(),items=[];
    let visited=0;
-   while(dirs.length){
-    const dir=dirs.pop();
-    await check(dir,true);
-    for await(const entry of await fs.opendir(dir)){
-     if(++visited>20000||items.length>=100)break;
-     if(skip.test(entry.name)||entry.isSymbolicLink())continue;
-     const full=path.join(dir,entry.name),name=path.relative(root,full).split(path.sep).join('/');
-     if(entry.isDirectory()){dirs.push(full);continue;}
-     if(!entry.isFile()||!name.toLowerCase().includes(q))continue;
-     const meta=await check(full,false).catch(()=>null);if(!meta)continue;
-     const ticket=randomUUID();
-     files.set(ticket,{path:full,name,identity:meta.identity});
-     items.push({name,size:meta.size,ticket});
+   for(const folder of folders){
+    const {root}=folder;
+    if((await check(root,true).catch(()=>null))?.identity!==folder.identity)continue;
+    const dirs=[root];
+    while(dirs.length){
+     const dir=dirs.pop();
+     await check(dir,true);
+     for await(const entry of await fs.opendir(dir)){
+      if(++visited>20000||items.length>=100)break;
+      if(skip.test(entry.name)||entry.isSymbolicLink())continue;
+      const full=path.join(dir,entry.name),name=(access.folders?folder.name+'/':'')+path.relative(root,full).split(path.sep).join('/');
+      if(entry.isDirectory()){dirs.push(full);continue;}
+      if(!entry.isFile()||!name.toLowerCase().includes(q))continue;
+      const meta=await check(full,false).catch(()=>null);if(!meta)continue;
+      const ticket=randomUUID();
+      files.set(ticket,{folderId:folder.id,path:full,name,identity:meta.identity});
+      items.push({name,size:meta.size,ticket});
+     }
+     if(visited>20000||items.length>=100)break;
     }
     if(visited>20000||items.length>=100)break;
    }

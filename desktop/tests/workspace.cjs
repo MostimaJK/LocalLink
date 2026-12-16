@@ -28,6 +28,17 @@ function make(alias){
   const next=(await invoke(search)).items[0];
   fs.appendFileSync(path.join(shared,'demo.txt'),'changed');
   await assert.rejects(invoke({action:'pull',ticket:next.ticket}),/403/);
+  const extra=path.join(root,'second');fs.mkdirSync(extra);
+  fs.writeFileSync(path.join(extra,'notes.txt'),'second');
+  const original={...access,name:'Docs'},another={...await workspace.grant(extra),name:'Notes'};
+  access={id:'both',folders:[original,another]};
+  const files=(await invoke(search)).items;
+  assert.deepEqual(files.map(f=>f.name),['Docs/demo.txt','Notes/notes.txt']);
+  assert.equal((await invoke({action:'pull',ticket:files[1].ticket})).delivered,true);
+  const stale=(await invoke(search)).items[0];
+  access={id:'one',folders:[another]};
+  await assert.rejects(invoke({action:'pull',ticket:stale.ticket}),/403/);
+  assert.deepEqual((await invoke(search)).items.map(f=>f.name),['Notes/notes.txt']);
   access=null;await assert.rejects(invoke(search),/403/);
   console.log('PASS TLS workspace search, pull, isolation, one-time tickets, changes, revocation');
  }finally{a.stop();b.stop();c.stop();fs.rmSync(root,{recursive:true,force:true});}

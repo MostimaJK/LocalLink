@@ -1,0 +1,108 @@
+const {test,expect}=require('@playwright/test');
+const {launchApp,tmpUserDataDir}=require('./helpers');
+const fs=require('node:fs'),path=require('node:path');
+const {LocalSend}=require('../../src/js/network/localsend');
+const {create}=require('../../lib/folder-links.cjs');
+test('pair directories and compare over HTTPS',async()=>{
+ const dir=tmpUserDataDir('link'),mine=path.join(dir,'Studio'),other=path.join(dir,'Notes');
+ for(const root of [mine,other]){
+  fs.mkdirSync(path.join(root,'docs'),{recursive:true});
+  fs.writeFileSync(path.join(root,'docs','index.md'),root);
+  if(root===mine)fs.utimesSync(path.join(root,'docs','index.md'),new Date(),new Date(Date.now()-86400000));
+  fs.writeFileSync(path.join(root,'same.txt'),'same');
+ }
+ fs.writeFileSync(path.join(mine,'docs','proposal.md'),'local');
+ fs.writeFileSync(path.join(other,'docs','schedule.txt'),'remote');
+ fs.writeFileSync(path.join(other,'cover.png'),'cover');
+ const data=new Map(),db={getSetting:(k,d)=>data.get(k)??d,setSetting:(k,v)=>data.set(k,v)};
+ let client;
+ const service=create(db,(_,msg)=>peer.request(client,'ll-workspace',{...msg,action:'folder-link'}),()=>{},path.join(dir,'backup'));
+ const peer=new LocalSend({dataDir:dir,receiveDir:other,port:0,alias:()=>'Studio Desktop',discovery:false,workspace:service.remote});
+ await peer.start();
+ const {app,page}=await launchApp(tmpUserDataDir('link-ui'),[],{keepBootState:true});
+ try{
+  const port=await page.evaluate(async()=>(await window.orbitAPI.invoke('locallink-diagnostics')).port);
+  client=await peer.discover('127.0.0.1:'+port);
+  data.set('locallink.trust.'+client.id,{paired:true});
+  await app.evaluate(({dialog},p)=>{dialog.showMessageBox=async()=>({response:1});dialog.showOpenDialog=async()=>({filePaths:[p]})},mine);
+  await page.evaluate(async port=>{
+   window.I18n.set('zh-Hans');
+   const {peer}=await window.orbitAPI.invoke('locallink-discover','127.0.0.1:'+port);
+   window.orbitAPI.dbSetSetting('locallink.trust.'+peer.id,{paired:true});
+   await window.SharedFolders.open({userId:peer.id},peer.alias);
+  },peer.port);
+  const d=page.locator('.ll-folders'),click=k=>d.locator('[data-act='+k+']').first().click({timeout:4000});
+  async function shot(key){await page.mouse.move(0,0);await d.screenshot({path:path.resolve('../artifacts/ui-preview/150-'+key+'.png')})}
+  await click('add');
+  const input=d.locator('#shared-path'),pick=d.locator('[data-act=pick]');
+  await input.click();await expect(input).toBeFocused();
+  await page.keyboard.type(mine);await expect(input).toHaveValue(mine);
+  const field=await input.boundingBox(),button=await pick.boundingBox();
+  expect(field.x+field.width).toBeLessThan(button.x);
+  await expect(d.locator('#shared-name')).toHaveValue('Studio');await click('ping');await expect(d.locator('[role=status]')).toContainText('已连接');await shot('add');
+  await click('save');await expect(d).toContainText('等待对方确认');
+  const [invite]=await service.local(client.id,{op:'list'});
+  await service.local(client.id,{op:'accept',id:invite.id},await require('../../lib/workspace.cjs').grant(other));
+  await click('refresh');await shot('linked');
+  await click('rescan');await expect(d).toContainText('4 项差异');
+  await click('pause');await expect(d).toContainText('已停用');await expect(d.locator('[data-act=diff]')).toBeDisabled();await shot('disabled');await page.screenshot({path:path.resolve('../artifacts/ui-preview/150-undo.png')});
+  await assertPaused();
+  async function assertPaused(){
+   await expect(peer.request(client,'ll-workspace',{action:'folder-link',op:'manifest',id:invite.id})).rejects.toThrow();
+  }
+  await d.locator('.ll-sync-toast button').click();await click('config');
+  await d.locator('#link-interval-trigger').click();await page.locator('#link-interval-option-2').click();
+  await shot('settings');await click('save');await expect(d).toContainText('每 15 分钟');
+  await click('diff');
+  await expect(d.locator('.diff-files label')).toHaveCount(4);
+  await shot('list');await d.locator('[data-view=tree]').click();await shot('tree');
+  await expect(d.locator('output')).toContainText('3 个文件');
+  await d.locator('.diff-dir input').uncheck();await expect(d.locator('output')).toContainText('1 个文件');
+  fs.writeFileSync(path.join(other,'added.txt'),Buffer.alloc(1100000,23));
+  await click('reload');
+  await expect(d.locator('.diff-files label')).toHaveCount(5);
+  await click('back');
+  const linked=data.get('ll.links.'+client.id)[0];
+  await service.local(client.id,{op:'allow',id:invite.id,folderId:linked.folder.id,value:true});
+  await click('sync');await expect(d.locator('[data-act=selected]')).toBeVisible();
+  expect(fs.existsSync(path.join(mine,'cover.png'))).toBe(false);
+  await click('selected');
+  await expect(d.locator('[data-act=sync]')).toBeVisible({timeout:15000});
+  expect(fs.readFileSync(path.join(mine,'added.txt')).equals(Buffer.alloc(1100000,23))).toBe(true);
+  expect(fs.readFileSync(path.join(mine,'cover.png'),'utf8')).toBe('cover');
+  expect(fs.readFileSync(path.join(other,'docs','proposal.md'),'utf8')).toBe('local');
+  expect(fs.readFileSync(path.join(other,'docs','index.md'),'utf8')).toBe(other);
+  fs.writeFileSync(path.join(mine,'docs','proposal.md'),'edited');
+  await click('sync');
+  await expect.poll(()=>fs.readFileSync(path.join(other,'docs','proposal.md'),'utf8')).toBe('edited');
+  const backups=fs.readdirSync(path.join(dir,'backup',linked.folder.id)).filter(n=>!n.endsWith('.json'));
+  expect(fs.readFileSync(path.join(dir,'backup',linked.folder.id,backups[0]),'utf8')).toBe('local');
+  const mine2=path.join(dir,'SecondProject'),other2=path.join(dir,'SecondPeer');
+  fs.mkdirSync(mine2);fs.mkdirSync(other2);
+  fs.writeFileSync(path.join(mine2,'two.txt'),'two');
+  await click('add');await d.locator('#shared-path').fill(mine2);await click('save');
+  await expect(d.locator('[data-act=refresh]')).toHaveCount(1);
+  const otherInvite=(await service.local(client.id,{op:'list'})).find(r=>r.state==='incoming');
+  const folder2=await require('../../lib/workspace.cjs').grant(other2);
+  await service.local(client.id,{op:'accept',id:otherInvite.id},folder2);
+  await service.local(client.id,{op:'allow',id:otherInvite.id,folderId:folder2.id,value:true});
+  await click('refresh');await click('syncAll');await click('selected');
+  await expect.poll(()=>fs.existsSync(path.join(other2,'two.txt'))).toBe(true);
+  fs.writeFileSync(path.join(other2,'three.txt'),'three');
+  fs.writeFileSync(path.join(other,'four.txt'),'four');
+  await click('syncAll');
+  await expect.poll(()=>fs.existsSync(path.join(mine,'four.txt'))&&fs.existsSync(path.join(mine2,'three.txt'))).toBe(true);
+  await service.local(client.id,{op:'remove',id:otherInvite.id});
+  await click('close');await expect(d).toHaveCount(0);
+  await page.evaluate(id=>window.SharedFolders.open({userId:id},'Studio Desktop'), 'localsend:'+peer.fingerprint);
+  await service.local(client.id,{op:'pause',id:invite.id,value:true});
+  await click('rescan');await expect(d.locator('[role=alert]')).not.toBeEmpty();
+  await service.local(client.id,{op:'pause',id:invite.id,value:false});
+  await click('config');
+  await d.locator('#shared-path').fill(path.join(dir,'missing'));await click('save');
+  await expect(d.locator('[role=alert]')).toContainText('目录不可用');
+  const next=path.join(dir,'Second');fs.mkdirSync(next);fs.writeFileSync(path.join(next,'new.txt'),'local');
+  await d.locator('#shared-path').fill(next);await click('save');await click('diff');
+  await expect(d).toContainText('new.txt');await expect(d.locator('.diff-row').filter({hasText:'proposal.md'}).locator('.download')).toHaveCount(1);
+ }finally{await app.close();peer.stop()}
+});

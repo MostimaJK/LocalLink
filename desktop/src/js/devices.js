@@ -134,7 +134,7 @@ window.LocalLinkDevices = {
     const t=window.LocalSendPanel.text;
     const dialog=document.createElement('dialog');
     dialog.className='ll-read-access';
-    dialog.innerHTML=`<h2>${t('唯讀共享','只读共享','Read-only sharing')}</h2><p role="status"></p>
+    dialog.innerHTML=`<h2>${t('共享資料夾','共享文件夹','Shared folders')}</h2><p role="status"></p>
       <div class="ll-access-list"></div><div class="ll-device-actions"><button>${t('關閉','关闭','Close')}</button></div>`;
     dialog.querySelector('button').onclick=()=>dialog.close();
     dialog.onclose=()=>dialog.remove();
@@ -154,31 +154,7 @@ window.LocalLinkDevices = {
       }
     }catch(error){status.textContent=error.message;}
   },
-  async workspaceAccess(peer) {
-    const t=window.LocalSendPanel.text;
-    const dialog=document.createElement('dialog');
-    dialog.className='ll-read-access';
-    dialog.innerHTML=`<h2>${t('唯讀共享','只读共享','Read-only sharing')}</h2>
-      <strong></strong><p>${t('對方可搜尋並下載此資料夾及子目錄中的檔案。','对方可搜索并下载此文件夹及子目录中的文件。','This device can search and download files in the folder and its subfolders.')}</p>
-      <p role="status"></p><div class="ll-device-actions"><button>${t('關閉','关闭','Close')}</button><button class="ll-primary-button" hidden></button></div>`;
-    dialog.querySelector('strong').textContent=this.name(peer);
-    const status=dialog.querySelector('[role=status]'),action=dialog.querySelector('.ll-primary-button');
-    dialog.querySelector('button').onclick=()=>dialog.close();
-    dialog.onclose=()=>dialog.remove();
-    document.body.append(dialog);dialog.showModal();
-    const load=async operation=>{
-      action.disabled=true;
-      try{
-        const root=await window.orbitAPI.invoke('ll-workspace',{id:peer.userId,action:operation});
-        status.textContent=root||t('尚未授權','尚未授权','Not shared');
-        action.textContent=root?t('撤銷授權','撤销授权','Revoke access'):t('選擇共享資料夾','选择共享文件夹','Choose shared folder');
-        action.onclick=()=>load(root?'remove':'grant');
-        action.hidden=false;
-      }catch(error){status.textContent=error.message;}
-      finally{action.disabled=false;}
-    };
-    await load('state');
-  },
+  workspaceAccess(peer){window.SharedFolders.open(peer,this.name(peer));},
   renderTrust(section,peer) {
     const t=window.LocalSendPanel.text.bind(window.LocalSendPanel),state=this.trust(peer.userId),paired=state.paired===true;
     section.dataset.trustEditor=peer.userId;section._peer=peer;section.className='ll-device-trust';
