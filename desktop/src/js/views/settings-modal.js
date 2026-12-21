@@ -402,6 +402,7 @@ window.SettingsModal = {
       const modes=themes.map(([value,label,icon])=>`<label><input type="radio" name="theme" value="${value}" ${settings.theme===value?'checked':''}><i data-lucide="${icon}"></i>${label}</label>`).join('');
       content.innerHTML=`<h3 class="ll-settings-title">${t('外觀','外观','Appearance')}</h3>
       <section class="ll-settings-card ll-appearance-group">
+       ${row(t('隱藏我的收藏','隐藏我的收藏','Hide My Favorites'),t('僅隱藏裝置列表入口','仅隐藏设备列表入口','Hide the sidebar entry only'),'<input id="ll-hide-saved" type="checkbox" role="switch" class="ll-switch">','ll-hide-saved')}
        ${row(t('隱藏贊助按鈕','隐藏赞助按钮','Hide sponsor button'),t('僅隱藏標題列按鈕，「關於」仍可贊助','仅隐藏标题栏按钮，仍可在「关于」中赞助','Keep the option in About only'),'<input id="ll-hide-sponsor" type="checkbox" role="switch" class="ll-switch">','ll-hide-sponsor')}
       </section>
       <section class="ll-settings-card ll-appearance-group">
@@ -411,17 +412,18 @@ window.SettingsModal = {
       <section class="ll-settings-card ll-appearance-group">
        ${row(t('文字大小','文字大小','Text size'),t('調整閱讀字級','调整阅读字号','Adjust reading size'),`<select id="ll-font"><option value="Small">${t('小','小','Small')}</option><option value="Medium">${t('中','中','Medium')}</option><option value="Large">${t('大','大','Large')}</option></select>`,'ll-font')}
        ${row(t('介面縮放','界面缩放','Interface scale'),t('縮放整個視窗的內容','缩放整个窗口的内容','Scale text and controls'),'<div class="ll-scale-control"><input id="ll-scale" type="range" min="80" max="150" step="5"><output id="ll-scale-value"></output></div>','ll-scale')}
-       ${row(t('減少動態效果','减少动态效果','Reduce motion'),t('減少移動和縮放動畫','减少移动和缩放动画','Limit movement and zoom effects'),'<input id="ll-reduce-motion" type="checkbox" role="switch" class="ll-switch">','ll-reduce-motion')}
+       ${row(t('動畫效果','动画效果','Motion'),t('控制介面移動與縮放','控制界面移动与缩放','Movement and zoom effects'),`<select id="ll-motion"><option value="system">${t('跟隨系統','跟随系统','System')}</option><option value="on">${t('開啟','开启','On')}</option><option value="reduced">${t('減少','减少','Reduced')}</option><option value="off">${t('關閉','关闭','Off')}</option></select>`,'ll-motion')}
       </section>`;
-      for(const [id,key] of [['ll-hide-sponsor','locallink.hideSponsor']]){
+      for(const [id,key] of [['ll-hide-sponsor','locallink.hideSponsor'],['ll-hide-saved','favorites.hidden']]){
         const hide=content.querySelector('#'+id);
         hide.checked=window.orbitAPI.dbGetSetting(key,false);
         hide.onchange=()=>{
           window.orbitAPI.dbSetSetting(key,hide.checked);
+          if(id==='ll-hide-saved')window.store.setState({friends:[...window.store.getState().friends]});
           window.LocalLinkSupport?.paint();
         };
       }
-      const update=(key,value)=>{const next={...window.store.getState().settings,[key]:value};window.store.setState({settings:next});window.Storage.set('settings',next);window.orbitAPI.dbSetSetting('settings',next);window.App?.applySettings(next);};
+      const update=(key,value)=>{const next={...window.store.getState().settings,[key]:value};if(key==='motionMode')next.reduceMotion=['off','reduced'].includes(value);window.store.setState({settings:next});window.Storage.set('settings',next);window.orbitAPI.dbSetSetting('settings',next);window.App?.applySettings(next);};
       content.querySelectorAll('[name="theme"]').forEach(input=>input.onchange=()=>{custom.value='';custom.dispatchEvent(new Event('ll-sync'));update('theme',input.value);});
       const custom=content.querySelector('#ll-custom-theme');custom.value=themes.some(([value])=>value===settings.theme)?'':settings.theme;custom.onchange=()=>{
         content.querySelectorAll('[name="theme"]').forEach(input=>input.checked=!custom.value&&input.value==='dark');
@@ -429,7 +431,9 @@ window.SettingsModal = {
       };
       const font=content.querySelector('#ll-font');font.value=settings.fontSize||'Medium';font.onchange=()=>update('fontSize',font.value);
       const scale=content.querySelector('#ll-scale');scale.value=settings.appZoom||100;content.querySelector('output').value=scale.value+'%';scale.oninput=()=>{content.querySelector('output').value=scale.value+'%';};scale.onchange=()=>update('appZoom',Number(scale.value));
-      const motion=content.querySelector('#ll-reduce-motion');motion.checked=!!settings.reduceMotion;motion.onchange=()=>update('reduceMotion',motion.checked);
+      const motion=content.querySelector('#ll-motion');
+      motion.value=settings.motionMode||(settings.reduceMotion?'reduced':'system');
+      motion.onchange=()=>update('motionMode',motion.value);
     } else if (tabName === 'appearance') {
       var s = state.settings;
 
@@ -1396,7 +1400,7 @@ window.SettingsModal = {
       }
       for(const [id,key,label,initial] of [
         ['ll-transfer-notifications','locallink.transferNotifications',t('應用程式內通知','应用内通知','In-app notifications'),true],
-        ['ll-notice-badge','locallink.showBadge',t('未讀角標','未读角标','Unread badge'),true],
+        ['ll-notice-badge','locallink.showBadge',t('未讀角標','未读角标','Unread badge'),false],
         ['ll-file-alerts','locallink.notice.transfer',t('檔案傳輸','文件传输','File transfers'),true],
         ['ll-sync-alerts','locallink.notice.sync',t('共享資料夾','共享文件夹','Shared folders'),true],
         ['ll-update-alerts','locallink.notice.update',t('版本更新','版本更新','Updates'),true],

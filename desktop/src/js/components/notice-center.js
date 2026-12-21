@@ -18,7 +18,7 @@
   badge(){
    const b=document.querySelector('#ll-notices');if(!b)return;
    b.querySelector('span')?.remove();
-   if(!api.dbGetSetting('locallink.showBadge',true))return;
+   if(!api.dbGetSetting('locallink.showBadge',false))return;
    const count=read().filter(n=>!n.seen).length;
    if(count){const s=document.createElement('span');s.textContent=count>99?'99+':count;b.append(s)}
   },

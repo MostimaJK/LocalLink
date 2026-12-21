@@ -12,7 +12,8 @@
     reset.title=t('清空搜索','清除搜尋','Clear search');reset.setAttribute('aria-label',reset.title);
     const style=document.documentElement.style;
     style.colorScheme=theme==='system'?'light dark':theme;
-    style.fontFamily=font==='system'?'system-ui':('"'+font+'", system-ui');
+    document.documentElement.dataset.platform=window.clips.platform;
+    style.fontFamily=font==='system'?'var(--font-body)':('"'+font+'", system-ui');
     style.fontSize=size+'px';
   }
   window.clips.onAppearance(applyAppearance);await applyAppearance();
@@ -48,15 +49,19 @@
       }
       b.ondblclick=async()=>{
         try{await window.clips.copy(row.id);status.textContent=t('已复制','已複製','Copied');}catch(error){status.textContent=error.message;}
-      };items.append(b);
+      };
+      const mark=document.createElement('button');
+      mark.textContent='☆';mark.title=t('添加到我的收藏','加入我的收藏','Save to My Favorites');
+      mark.onclick=async()=>{try{await window.clips.favorite(row.id);mark.textContent='★';mark.disabled=true}catch(e){status.textContent=e.message}};
+      items.append(b,mark);
     }
     status.textContent=items.children.length?'':query.value?t('没有匹配的记录','沒有符合的記錄','No matches'):t('暂无历史记录','暫無歷史記錄','No clipboard history yet');
   }
   query.oninput=render;document.onkeydown=e=>{
     if(e.key==='Escape')window.close();
-    if(e.key==='Enter' && document.activeElement!==clear){e.preventDefault();(document.activeElement===query?items.firstChild:document.activeElement)?.ondblclick?.();}
+    if(e.key==='Enter' && document.activeElement!==clear && (document.activeElement===query||document.activeElement?.ondblclick)){e.preventDefault();(document.activeElement===query?items.firstChild:document.activeElement)?.ondblclick?.();}
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-      e.preventDefault();const buttons=Array.from(items.children);
+      e.preventDefault();const buttons=Array.from(items.children).filter(b=>b.ondblclick);
       buttons[Math.max(0,Math.min(buttons.length-1,buttons.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)))]?.focus();
     }
   };render();

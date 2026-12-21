@@ -2,16 +2,14 @@
 
 window.Toast = {
   init() {
-    const root=document.getElementById('toast-container')||document.createElement('div');
+    const root=this.container||document.getElementById('toast-container')||document.createElement('div');
     root.id='toast-container';
-    root.popover='manual';
     root.setAttribute('aria-live','polite');
     if(!root.isConnected)document.body.append(root);
     this.container=root;
   },
   clear(){
     this.container?.replaceChildren();
-    if(this.container?.matches(':popover-open'))this.container.hidePopover();
   },
   show(title, message, typeOrAvatar = null, duration = 4000, task=false) {
     if(task===true&&!window.Notices?.add(title,message,'transfer',{},false))return;
@@ -27,8 +25,18 @@ window.Toast = {
       window.NotificationSound?.play({volume:45,type:'gentle'});
     }
     if(!get('transferNotifications',true))return;
-    while(this.container.childElementCount>=3)this.container.firstElementChild.remove();
-    if(!this.container.matches(':popover-open'))this.container.showPopover();
+    const before=LinkMotion.positions(this.container.children);
+    while(this.container.childElementCount>=3)this.container.lastElementChild.remove();
+    // A top-layer popover disables native title-bar hit testing in Electron.
+    // Reuse an existing modal layer when necessary, without creating another one.
+    const root=this.container;
+    const host=document.activeElement?.closest('dialog:modal')||document.querySelector('dialog:modal')||document.body;
+    if(root.parentNode!==host){
+      host.append(root);
+      if(host!==document.body)host.addEventListener('close',()=>{
+        if(root.parentNode===host)document.body.append(root);
+      },{once:true});
+    }
     var avatarUrl = null;
     var icon = 'bell';
     if (typeOrAvatar && typeof typeOrAvatar === 'string') {
@@ -58,7 +66,8 @@ window.Toast = {
       '</div>' +
       '<button class="toast-close" style="color:var(--text-muted);padding:4px;"><i data-lucide="x" style="width:16px;"></i></button>';
 
-    this.container.appendChild(toast);
+    this.container.prepend(toast);
+    LinkMotion.settle(before,this.container.children);
     lucide.createIcons({ root: toast });
 
     // Animate in
@@ -73,18 +82,31 @@ window.Toast = {
       isDismissed = true;
       toast.style.transform = 'translateX(120%)';
       toast.style.opacity = '0';
+      clearTimeout(timer);
       setTimeout(function() {
-        const parent=toast.parentNode;
+        const parent=toast.parentNode;if(!parent)return;
+        const positions=LinkMotion.positions(parent.children);
         toast.remove();
-        if(parent&&!parent.childElementCount&&parent.matches(':popover-open'))parent.hidePopover();
-      }, 300);
+        LinkMotion.settle(positions,parent.children);
+      },LinkMotion.enabled()?300:0);
     };
 
     toast.querySelector('.toast-close').ariaLabel=window.LocalSendPanel?.text('關閉','关闭','Close')||'Close';
     toast.querySelector('.toast-close').addEventListener('click', dismiss);
     
-    if (duration > 0) {
-      setTimeout(dismiss, duration);
+    let remaining=duration,started,timer;
+    if(duration>0){
+      const resume=()=>{
+        if(isDismissed||timer)return;
+        started=performance.now();timer=setTimeout(dismiss,remaining);
+      };
+      toast.onmouseenter=()=>{
+        if(!timer)return;
+        clearTimeout(timer);timer=null;
+        remaining=Math.max(0,remaining-performance.now()+started);
+      };
+      toast.onmouseleave=resume;
+      resume();
     }
   }
 };

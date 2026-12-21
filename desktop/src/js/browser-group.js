@@ -18,7 +18,10 @@
       ...session.members.map(m=>({name:member(m.number),icon:'smartphone',subtitle:group}))];
     const list=document.createElement('div');list.className='ll-group-members';
     for(const row of rows.filter(row=>row.name.toLowerCase().includes(query))){
-      const btn=element(list,'button','');btn.className='list-row';btn.type='button';
+      const btn=element(list,'button','');btn.className='list-row ll-side-row';btn.type='button';
+      if(row===rows[0]&&window.store.getState().activeChatId==='web-room:'+session.roomId){
+        btn.classList.add('is-selected');btn.setAttribute('aria-current','true');
+      }
       const avatar=element(btn,'span','');avatar.className='avatar avatar-md list-row-avatar';
       element(avatar,'i','').dataset.lucide=row.icon;
       const info=element(btn,'span','');info.className='list-row-info';

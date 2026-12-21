@@ -1,15 +1,12 @@
-/* LocalLink desktop. Keep system CJK glyphs and other installed themes. */
-@font-face {
-  font-family:"LocalLink Sans";
-  src:url("../fonts/google-sans/latin.woff2") format("woff2");
-  font-weight:400 700;
-  font-display:swap;
-}
+/* LocalLink desktop */
 html:root {
-  --font-body:"LocalLink Sans","Segoe UI Variable","Segoe UI","PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",system-ui,sans-serif;
   --font-display:var(--font-body);
   --font-mono:ui-monospace,Consolas,monospace;
   --ll-control:10px;
+  --ll-row-radius:17px;
+  --ll-row-height:52px;
+  --ll-row-action:44px;
+  --ll-bubble-radius:18px;
   --ll-field:12px;
   --ll-card:18px;
   --ll-panel:24px;
@@ -33,13 +30,17 @@ html:root[data-theme="dark"] {
 body,button,input,textarea,select {font-family:var(--font-body)}
 :is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container,dialog) :is(button,input,textarea,select) {font-family:var(--font-body)}
 :is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container,dialog) button:focus-visible {outline:2px solid var(--accent-primary);outline-offset:2px}
-:is(.ll-select-menu,.ll-select-trigger,.ll-device-row,.ll-scopes,.ll-draft-bubble,
+:is(.ll-select-menu,.ll-select-trigger,.ll-side-row,.ll-scopes,.ll-draft-bubble,
+.ll-file-menu,.ll-file-menu [role=menuitem],.ll-forward-list label,.ll-forward-search,#ll-find-bar,
+.ll-folders section,.notice-item,.ll-sync-job,.ll-file-icon,.ll-empty-icon,
+.ll-bubble,.fv-bubble,.fv-bubble img,.fv-empty svg,.fv-dialog,.fv-find,.fv-result,
+.fv-dialog input:not([type=checkbox]),.fv-dialog textarea,.fv-dialog button,.fv header button:not(.fv-types button),
 .ll-compose-wrapper,.ll-receipt-card,.ll-center-card,.ll-settings-card,.ll-history-dialog,.ll-connect-dialog,
 .ll-field,.ll-center-preview,.ll-image-preview,.ll-home-actions button,.ll-icon-button,.ll-header-folder,
 .ll-device-refresh,.ll-send,.ll-select-option,.ll-receipt-actions button,.settings-tab,
 #settings-overlay>div:first-child,#settings-content input:not([type=checkbox]),#device-details-dialog,#ll-trusted-dialog,
 #ll-center-search,#middle-sidebar-container .search-input,.context-menu,.ll-scopes button) {corner-shape:squircle}
-.ll-select-menu,.context-menu {border-radius:16px;box-shadow:var(--ll-depth)}
+.ll-select-menu,.context-menu {border-radius:var(--ll-row-radius);box-shadow:var(--ll-depth)}
 .ll-icon-button,.ll-header-folder,.ll-device-refresh,.ll-send,.ll-receipt-actions button,.ll-select-option,
 .ll-primary-button,.ll-device-actions button,#settings-content button:not(.ll-switch):not([role=switch]):not(.ll-dialog-close) {border-radius:var(--ll-control)}
 .ll-field,.ll-select-trigger,#ll-center-search,#middle-sidebar-container .search-input,
@@ -53,8 +54,37 @@ body,button,input,textarea,select {font-family:var(--font-body)}
 .ll-center-card {padding:16px 20px}
 .ll-center-content strong {font-size:14px;font-weight:600;line-height:1.45}
 .ll-center-content p,.ll-settings-copy {font-size:13px;line-height:1.5}
-.ll-device-row {border-radius:14px;margin-block:3px}
-.ll-device-row.is-selected,.ll-device-row.is-selected:hover {background:var(--ll-wash);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent-primary) 17%,transparent)}
+/* One row geometry for local, nearby, and browser destinations. The pin and star
+   share a trailing column, but only the star is an independent control. */
+.ll-side-row {
+  box-sizing:border-box;display:flex;align-items:center;flex-shrink:0;
+  min-height:var(--ll-row-height);margin:3px 8px;border-radius:var(--ll-row-radius);
+  color:var(--text-primary);text-align:start;
+}
+button.ll-side-row {width:calc(100% - 16px);background:transparent}
+.fv-entry,.ll-group-members .ll-side-row,.ll-device-row .list-row {
+  min-height:var(--ll-row-height);padding:8px 16px;gap:8px;
+}
+.ll-side-row.fv-entry {padding-inline-end:0}
+.ll-side-row .list-row-info {margin-inline-start:0;min-width:0}
+.ll-side-row .list-row-title {font-size:14px;font-weight:500;color:var(--text-primary)}
+.ll-side-row .avatar {width:36px;height:36px;flex:none;display:grid;place-items:center;
+  background:var(--bg-hover);color:var(--text-primary);border-radius:50%}
+.ll-side-row:hover {background:var(--bg-hover)}
+.ll-side-row.is-selected,.ll-side-row.is-selected:hover {
+  background:color-mix(in srgb,var(--text-primary) 10%,var(--bg-surface));box-shadow:none;
+}
+.ll-side-row.is-selected .list-row-title {color:var(--text-primary)}
+/* A destination changes surface on press. Avoid stacking the global button
+   transform and scale with the inner device row's own press animation. */
+#middle-sidebar-container :is(button.ll-side-row,.ll-side-row .list-row):is(:hover,:active) {
+  transform:none;scale:none;filter:none;
+}
+#middle-sidebar-container .ll-side-row:active:not(:has([data-favorite-id]:active)) {
+  background:var(--bg-active);
+}
+#middle-sidebar-container .ll-side-row:focus-visible,
+#middle-sidebar-container .ll-side-row button:focus-visible {outline:2px solid var(--text-secondary);outline-offset:-3px}
 .ll-device-row [data-favorite-id][aria-pressed=false]:not(:hover) {color:var(--text-muted)!important}
 .ll-scopes {display:flex;align-items:stretch;padding:3px;margin:0 12px 12px;background:color-mix(in srgb,var(--text-primary) 6%,transparent);border-radius:14px;gap:2px}
 .ll-scopes button[data-device-scope] {flex:1 1 auto;min-width:0;font-size:12px;line-height:1.35;padding:7px 3px!important;border:0!important;color:var(--text-secondary)!important;font-weight:500}
@@ -62,7 +92,7 @@ body,button,input,textarea,select {font-family:var(--font-body)}
 .ll-side-tools {display:flex;align-items:center;justify-content:space-between;padding:0 14px 12px;gap:6px;font-size:13px}
 .ll-side-tools button {font-size:inherit;font-weight:550}
 .ll-device-hint {margin:0;padding:0 16px 12px;color:var(--text-muted);font-size:12px;line-height:1.6}
-#friends-list-container:has(.ll-device-row) .ll-device-hint {display:none}
+#friends-list-container:has(.ll-side-row) .ll-device-hint {display:none}
 .ll-device-row .list-row[data-id^="localsend:"] {--presence-offline:var(--text-muted)}
 .ll-chat-header .ll-presence:not(.online) {background:var(--text-muted)}
 .ll-chat-header {gap:10px;height:72px;padding-inline:24px}
@@ -125,8 +155,8 @@ html[data-theme=light] #settings-content .ll-settings-card-head svg {color:var(-
 }
 @media(prefers-reduced-motion:no-preference){
  :is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container) button:not(.ll-switch) {transition:background-color 120ms,color 120ms,border-color 120ms,scale 90ms}
- :is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container) button:enabled:active {scale:.98}
- .ll-device-row,.ll-compose-wrapper {transition:background-color 140ms,border-color 140ms,box-shadow 140ms}
+ :is(.ll-conversation,.ll-center,#settings-overlay,#middle-sidebar-container) button:enabled:active:not(.ll-side-row) {scale:.98}
+ .ll-side-row,.ll-compose-wrapper {transition:background-color 140ms,border-color 140ms,box-shadow 140ms}
  #ll-find-bar.ll-enter,.ll-receipt-card,.ll-draft-bubble.ll-enter {animation:ll-enter .16s ease-out}
  @keyframes ll-enter {from{opacity:0;translate:0 3px}to{opacity:1;translate:0 0}}
 }
@@ -159,15 +189,6 @@ html[data-theme=dark] #settings-content .ll-settings-card-head {background:var(-
 html[data-theme=light] #settings-overlay .settings-tab.active {color:var(--ll-key)!important}
 html[data-theme=dark] #settings-overlay .settings-tab.active {color:var(--text-primary)!important}
 .ll-chat-header .ll-header-folder {flex-shrink:0}
-/* System CJK faces follow the UI language. Apple fonts are never redistributed. */
-html:root {
-  --ll-han:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC";
-  --font-body:"LocalLink Sans",var(--ll-han),system-ui,sans-serif;
-}
-html:root:lang(zh-Hant),html:root:lang(zh-TW) {
-  --ll-han:"PingFang TC","Microsoft JhengHei UI","Microsoft JhengHei","Noto Sans CJK TC","Noto Sans TC";
-}
-html:root:lang(en) {--ll-han:"Segoe UI Variable","Segoe UI",system-ui}
 
 /* Original conversation geometry. Direction is conveyed by alignment and shape. */
 html:root[data-theme=light] {
@@ -211,12 +232,15 @@ dialog.ll-forward-dialog[open] {display:flex;flex-direction:column}
 .ll-forward-source span {flex:none}
 .ll-forward-dialog strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ll-forward-source strong {font-weight:500}
-.ll-forward-search {background:var(--bg-base);border:1px solid transparent;padding:0 12px;border-radius:14px}
+.ll-forward-search {background:var(--bg-base);border:1px solid var(--border-subtle);padding:0 12px;border-radius:var(--ll-field)}
 .ll-forward-search:focus-within {border-color:var(--border-strong)}
 .ll-forward-search svg {width:17px;height:17px;color:var(--text-secondary)}
 .ll-forward-search input[type=search] {flex:1;min-width:0;padding:10px 0;background:transparent;border:0;font-size:14px;color:var(--text-primary)}
 .ll-forward-list {overflow:auto;max-height: min(38vh,310px);margin:12px 0 18px}
-.ll-forward-list label {padding:10px 12px;border-radius:12px;cursor:pointer;gap:14px}
+.ll-forward-list label,.fv-peers button {min-height:var(--ll-row-height);padding:10px 12px;border-radius:var(--ll-row-radius);cursor:pointer;gap:14px}
+.fv-peers button.chosen {background:var(--bg-hover)}
+.fv-peers button>svg {width:22px;height:22px;color:var(--text-secondary)}
+.fv-peers button>strong {font-size:14px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ll-forward-list label:is(:hover,:has(:checked)) {background:var(--bg-hover)}
 .ll-forward-list label:focus-within {box-shadow:inset 0 0 0 1px var(--border-strong)}
 .ll-forward-list label>span {min-width:0;font-size:14px}
@@ -292,7 +316,7 @@ html[data-theme=light] .ll-draft-bubble li {background:var(--bg-surface)}
 .ll-file-menu {
  position:fixed;inset:auto;margin:0;padding:5px;min-width:160px;
  background:var(--bg-surface);color:var(--text-primary);border:1px solid var(--border-strong);
- border-radius:14px;box-shadow:var(--ll-depth);
+ border-radius:var(--ll-row-radius);box-shadow:var(--ll-depth);
 }
 .ll-file-menu [role=menuitem] {
  display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;
@@ -312,10 +336,9 @@ html[data-theme=light] .ll-draft-bubble li {background:var(--bg-surface)}
  position:fixed;inset:52px 18px auto auto;z-index:2147483647;
  margin:0;padding:0;border:0;background:transparent;overflow:visible;
  width:min(338px,calc(100vw - 36px));height:auto;pointer-events:none;
- flex-direction:column;gap:10px;-webkit-app-region:no-drag;
+ display:flex;flex-direction:column;gap:10px;-webkit-app-region:no-drag;
 }
-#toast-container:popover-open {display:flex}
-#toast-container::backdrop {pointer-events:none;background:transparent}
+#toast-container:empty {display:none}
 #toast-container > div {box-shadow:0 8px 28px #0003;border-radius:17px!important;padding:13px!important;gap:12px!important}
 #toast-container > div > div:nth-child(2) > div {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #toast-container .toast-close {flex:none;border-radius:50%;cursor:pointer}
@@ -424,7 +447,7 @@ dialog.ll-folders{margin:auto;padding:0;width:min(572px,94vw);max-height:92vh;ba
 .ll-folders main{padding:18px 24px;max-height:calc(92vh - 116px);overflow:auto}
 .ll-folders footer{padding:0 24px 20px;font-size:12px}
 .ll-folders :is(small,footer,p,.ws-path,.ws-bottom span:last-child){color:var(--text-secondary)}
-.ll-folders section{padding:14px 18px;background:var(--bg-base);border:1px solid var(--border-subtle);border-radius:18px;margin:14px 0}
+.ll-folders section{padding:14px 18px;background:var(--bg-base);border:1px solid var(--border-subtle);border-radius:var(--ll-card);margin:14px 0}
 .ll-folders section:last-child{margin-bottom:0}
 .ll-folders svg{width:16px;height:16px;flex:none}
 .ll-folders b{font-size:16px;overflow-wrap:anywhere}
@@ -432,7 +455,7 @@ dialog.ll-folders{margin:auto;padding:0;width:min(572px,94vw);max-height:92vh;ba
 .ll-folders button{border-radius:11px;background:var(--bg-hover);color:inherit;padding:0 13px;height:34px;font-size:13px;cursor:pointer}
 .ll-folders button.square{background:transparent;color:var(--text-secondary);padding:0 9px}
 .ll-folders button:hover{background:var(--border-strong)}
-.ll-folders button.primary{background:#086ada;color:white}
+.ll-folders button.primary{background:var(--ll-button);color:white}
 .ll-folders button:disabled{opacity:.45}
 .ll-folders .ws-path{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;overflow-wrap:anywhere;margin:10px 0 14px;font-size:13px}
 .ll-folders .ws-bottom{border-top:1px solid var(--border-subtle);padding-top:12px;font-size:13px;flex-wrap:wrap}
@@ -521,11 +544,12 @@ dialog.ll-folders .diff-grid input[type=checkbox]{order:-1!important;margin:0!im
 .notice-filters{display:flex;gap:4px;border-radius:20px;background:var(--bg-surface);padding:4px;align-self:start}
 .notice-filters button,.notice-item button,.ll-sync-job button{background:transparent;color:var(--text-secondary);border:0;padding:8px 13px;border-radius:18px;cursor:pointer}
 .notice-filters button[aria-pressed=true],.notice-item button,.ll-sync-job button:hover{background:var(--bg-hover);color:var(--text-primary)}
-.notice-item{display:flex;align-items:center;gap:14px;padding:16px;background:var(--bg-surface);border-radius:15px;margin-bottom:7px;cursor:pointer}
+.notice-item{display:flex;align-items:center;gap:14px;padding:16px;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:var(--ll-card);margin-bottom:7px;cursor:pointer}
+.notice-item:hover{background:var(--bg-hover)}
 .notice-item>div{flex:1;overflow-wrap:anywhere}
 .notice-item:before{content:"";width:7px;height:7px;border-radius:50%}
 .notice-item.unread:before{background:var(--accent-primary)}
-.notice-item svg{width:20px;color:var(--accent-primary)}
+.notice-item svg{width:20px;color:var(--text-secondary)}
 .notice-item :is(time,p),#notice-view small,.ll-sync-job small{color:var(--text-secondary);font-size:13px}
 .notice-item p{margin-top:5px}
 .ll-folders [data-act=trust]{font-size:12px;border-radius:18px}
@@ -533,7 +557,7 @@ dialog.ll-folders .diff-grid input[type=checkbox]{order:-1!important;margin:0!im
 .ll-folders .ws-line [data-act=trust]+button{margin-left:auto}
 .ll-folders.sync-active{width:min(470px,94vw)}
 .ll-folders.sync-active>:not(.ll-sync-job){display:none!important}
-.ll-sync-job{padding:20px 24px;background:var(--bg-surface);border-radius:18px;flex:none}
+.ll-sync-job{padding:20px 24px;background:var(--bg-surface);border-radius:var(--ll-card);flex:none}
 .ll-sync-job :is(div,b,button){display:flex;align-items:center;gap:8px}
 .ll-sync-job div{justify-content:space-between}
 .ll-sync-job p{margin:14px 0 6px;font-size:13px;overflow-wrap:anywhere}
@@ -554,3 +578,87 @@ dialog.ll-folders section.ll-sync-job{margin:0;border:none;background:var(--bg-s
 .ll-sync-job small{line-height:1.5}
 .ll-sync-job .stop-job{white-space:nowrap}
 .ll-sync-job p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Keep wheel, touch, trackpad and keyboard scrolling available across the desktop. */
+html,html *{scrollbar-width:none!important}
+::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+
+.ll-conversation:has(>.ll-browse-types){
+ display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;
+ position:relative;container-type:inline-size
+}
+.ll-conversation:has(>.ll-browse-types)>.ll-chat-header{border-bottom:0}
+.ll-browse-types{
+ display:flex;gap:3px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border-subtle);
+ padding:0 24px 12px;max-height:76px;overflow:auto
+}
+.ll-browse-types button,.ll-date-actions button,.ll-matches [data-page]{
+ display:inline-flex;justify-content:center;align-items:center;gap:5px;flex:none;
+ min-height:30px;border-radius:22px;color:var(--text-secondary);font-size:13px;font-weight:500;padding:5px 12px
+}
+.ll-browse-types button:hover,.ll-date-actions button:hover,.ll-matches button:hover{background:var(--bg-hover);color:var(--text-primary)}
+.ll-browse-types button.active,#ll-date-find[aria-expanded=true]{background:var(--ll-wash);color:var(--ll-key)}
+.ll-applied span{max-width:145px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ll-applied svg,.ll-date-actions svg{width:14px;height:14px}
+.ll-browse-popup[hidden],.ll-date-grid[hidden]{display:none!important}
+.ll-conversation>.ll-browse-popup{grid-row:3/4;grid-column:1/2}
+.ll-browse-popup,.fv .fv-stats{
+ --fv-blue:var(--accent-primary);--fv-muted:var(--text-secondary);--fv-line:var(--border-subtle);
+ position:absolute;top:14px;right:20px;z-index:4;box-sizing:border-box;
+ width:min(344px,calc(100% - 40px));height:calc(100% - 24px);min-height:0;
+ border:1px solid var(--fv-line);border-radius:var(--ll-panel);box-shadow:var(--ll-depth);
+ background:var(--bg-surface);color:var(--text-primary);overflow:auto;overscroll-behavior:contain;
+ padding:12px 16px 16px;font-size:14px;line-height:1.5
+}
+.ll-browse-popup>.fv-row:first-child{padding-left:4px;position:sticky;top:-12px;background:var(--bg-surface);z-index:1}
+.ll-browse-popup h3{font-size:16px;font-weight:600}
+.ll-browse-popup .fv-month{justify-content:space-between}
+.ll-browse-popup .fv-month input{min-width:0;flex:1;color:inherit;text-align:center;background:none;border:none;font:inherit}
+.ll-browse-popup .fv-month input::-webkit-datetime-edit{display:flex;justify-content:center}
+.ll-browse-popup .fv-month input::-webkit-calendar-picker-indicator{display:none}
+.ll-browse-popup #ll-find-bar:not([hidden]){margin:15px 0 10px;padding:5px 6px 5px 10px;gap:4px;background:var(--bg-base)}
+.ll-browse-popup #ll-find-bar [role=status]{font-size:11px}
+.ll-browse-popup #ll-find-bar button{flex:none}
+.ll-browse-popup .fv-cal button{display:grid;place-items:center;width:min(34px,100%);color:var(--text-primary);font-size:13px}
+.ll-browse-popup .fv-cal button:enabled:after{left:calc(50% - 2px)}
+.ll-browse-popup .fv-cal button:hover:enabled{background:var(--bg-hover)}
+.ll-browse-popup .fv-cal button.primary:enabled{background:var(--ll-button);color:white}
+.ll-browse-popup .fv-cal button:disabled{opacity:.38;cursor:default}
+.ll-browse-popup small{display:block;color:var(--text-secondary);font-size:12px;font-weight:400}
+.ll-browse-popup .fv-result{border-radius:var(--ll-control);font-size:13px}
+.ll-matches>small{padding:20px 0;text-align:center}
+.ll-date-actions{display:flex;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid var(--fv-line)}
+.ll-date-actions button{color:var(--ll-key)}
+@container (max-width:720px){
+ .ll-browse-types{padding:0 13px 10px}
+ .ll-browse-types button{font-size:12px;padding-inline:9px}
+ .ll-chat-header .ll-header-folder{width:34px;padding:0;justify-content:center}
+ .ll-chat-header .ll-header-folder span{display:none}
+ .ll-chat-header .ll-protocol{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@container (max-width:510px){
+ .ll-browse-popup,.fv .fv-stats{top:8px;right:8px;width:min(344px,calc(100% - 16px));height:calc(100% - 16px);padding:10px}
+ .ll-chat-header{gap:3px;padding-inline:10px}
+ .ll-chat-header .ll-device-icon{display:none}
+ .ll-chat-header .ll-icon-button,.ll-chat-header .ll-header-folder{width:30px}
+ .ll-browse-popup>.fv-row:first-child{top:-10px}
+}
+
+html body .ll-motion-track.ll-motion-track{position:relative;isolation:isolate;background:transparent!important;transition:none!important}
+.ll-motion-highlight{position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none}
+.ll-browse-popup,.fv-stats{transform-origin:85% top}
+.fs-meter,.fs-bar em{transform-origin:left center}
+html[data-ll-motion=on] .fs-tabs::before{transition:transform .19s ease-out}
+html[data-ll-motion=on] :is(.ll-drop-ready,.fv.drag){animation:ll-drag-in .18s ease-out}
+@keyframes ll-drag-in{from{outline-color:transparent;box-shadow:none}}
+html[data-ll-motion=on] .fv-attachment.over{scale:1.025;transition:scale .15s ease-out}
+html[data-ll-motion=on] #toast-container>div{transition:transform .26s cubic-bezier(.2,.85,.28,1.04),opacity .2s!important}
+html:is([data-ll-motion=reduced],[data-ll-motion=off]) *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+html[data-ll-motion=off] *,html[data-ll-motion=off] *::before,html[data-ll-motion=off] *::after{animation:none!important;transition:none!important}
+
+.ll-image-preview,.ll-center-preview{cursor:zoom-in}
+.ll-photo-viewer.fv-dialog{width:fit-content;max-width:92vw;max-height:90vh;padding:14px}
+.ll-photo-viewer h3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ll-photo-viewer>img{display:block;max-width:100%;max-height:calc(90vh - 84px);margin:8px auto 0;object-fit:contain}
+.ll-photo-viewer>img,.fv-detail>img{cursor:zoom-out}
+.ll-file-state svg.ll-status-ring{width:17px;height:17px;color:var(--ll-key)}

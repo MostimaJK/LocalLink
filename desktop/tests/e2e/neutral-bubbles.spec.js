@@ -10,7 +10,7 @@ test('neutral bubbles, localized type and message groups',async()=>{
  const shot=async name=>{await page.waitForTimeout(240);await page.screenshot({path:path.resolve('../artifacts/ui-preview/neutral',name+'.png')});};
  try{
   await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
-  expect(await page.evaluate(()=>getComputedStyle(document.body).fontFamily)).toContain('PingFang TC');
+  expect(await page.evaluate(()=>getComputedStyle(document.body).fontFamily)).toContain(process.platform==='darwin'?'-apple-system':'LocalLink HK');
   await page.evaluate(()=>{
    window.I18n.set('zh-Hans');
    const peer={userId:'localsend:sample',username:'Studio Laptop',usertag:'LocalLink',status:'online'};
@@ -22,7 +22,7 @@ test('neutral bubbles, localized type and message groups',async()=>{
    window.orbitAPI.dbSetSetting('locallink.transfers',rows);
    window.LocalSendPanel.render(peer,window.ChatPanel.container);
   });
-  expect(await page.evaluate(()=>getComputedStyle(document.body).fontFamily)).toContain('PingFang SC');
+  expect(await page.evaluate(()=>getComputedStyle(document.body).fontFamily)).toContain(process.platform==='darwin'?'-apple-system':'LocalLink SC');
   await expect(page.locator('.ll-joined-below')).toHaveCount(2);
   await expect(page.locator('.ll-joined-above')).toHaveCount(2);
   await expect(page.locator('[data-transfer-id=item1] .ll-file-icon svg')).toHaveCount(1);

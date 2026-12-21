@@ -1,0 +1,28 @@
+/* Offline variable faces. Latin stays on Google Sans, and CJK punctuation follows the UI locale. */
+@font-face {
+  font-family:"LocalLink Sans";
+  src:url("../fonts/google-sans/latin.woff2") format("woff2");
+  font-weight:400 700;
+  font-display:swap;
+}
+@font-face {
+  font-family:"LocalLink SC";
+  src:url("../fonts/noto/ui-sc.woff2") format("woff2");
+  font-weight:100 900;
+  font-display:swap;
+}
+@font-face {
+  font-family:"LocalLink HK";
+  src:url("../fonts/noto/ui-hk.woff2") format("woff2");
+  font-weight:100 900;
+  font-display:swap;
+}
+html:root {
+  --ll-han:"LocalLink SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei UI","Microsoft YaHei";
+  --font-body:"LocalLink Sans",var(--ll-han),system-ui,sans-serif;
+}
+html:root:lang(zh-Hant),html:root:lang(zh-HK),html:root:lang(zh-TW) {
+  --ll-han:"LocalLink HK","Noto Sans HK","Noto Sans CJK HK","Microsoft JhengHei UI","Microsoft JhengHei";
+}
+html:root:lang(en) {--ll-han:"Segoe UI Variable","Segoe UI",system-ui}
+html:root[data-platform="darwin"] {--font-body:-apple-system,BlinkMacSystemFont,system-ui,sans-serif}

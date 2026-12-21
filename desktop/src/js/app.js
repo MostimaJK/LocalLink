@@ -426,7 +426,9 @@ document.addEventListener('DOMContentLoaded', () => {
       document.documentElement.style.setProperty('--transition', 'all ' + dur + ' cubic-bezier(0.4, 0, 0.2, 1)');
     }
 
-    document.documentElement.classList.toggle('reduce-motion', !!settings.reduceMotion);
+    const motionMode=settings.motionMode||(settings.reduceMotion?'reduced':'system');
+    window.LinkMotion.apply(motionMode);
+    document.documentElement.classList.toggle('reduce-motion', motionMode==='off'||motionMode==='reduced');
     if (settings.reduceMotion && window.freezeGifImages) window.freezeGifImages(document);
 
     document.body.setAttribute('data-message-anim', settings.messageAnim || 'slide');
@@ -927,6 +929,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (window.SidebarMiddle) window.SidebarMiddle.init();
     if (window.ChatPanel) window.ChatPanel.init();
+    if(location.hash==='#favorites')window.store.setState({activeTab:'dms',activeChatId:'ll-saved'});
 
     // Orbit Echo welcome sequence
     (function() {

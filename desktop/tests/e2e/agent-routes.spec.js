@@ -9,6 +9,9 @@ test('agent access and device route controls',async()=>{
   await page.evaluate(()=>window.SettingsModal.open('agent'));
   const grant=page.locator('#ll-mcp-enabled');
   await page.evaluate(()=>{window.I18n.set('zh-Hans');window.SettingsModal.open('agent');});
+  await expect(grant).toBeChecked();
+  await expect(page.locator('#ll-search-grant')).toHaveValue('off');
+  await grant.uncheck();
   await expect(page.locator('#ll-agent-options')).toBeHidden();
   await grant.check();
   await expect(page.locator('#ll-agent-options')).toBeVisible();

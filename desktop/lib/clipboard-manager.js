@@ -1,7 +1,7 @@
 const {clipboard, ClipboardItem, globalShortcut, BrowserWindow, screen, ipcMain, app} = require('electron');
 const {createHash} = require('node:crypto');
 
-module.exports = function createClipboardManager(store, window, transport) {
+module.exports = function createClipboardManager(store, window, transport, favorite) {
   const db = store.db;
   db.exec('CREATE TABLE IF NOT EXISTS local_clipboard(id TEXT PRIMARY KEY,type TEXT NOT NULL,data BLOB NOT NULL,used INTEGER NOT NULL)');
   const prefs = {...{enabled:false, shortcut:'Ctrl+Shift+Space', peer:'', interval:750, limit:200, days:7, images:true, theme:'dark',font:'system',size:'15'}, ...store.getSetting('locallink.clipboard', {})};
@@ -114,8 +114,13 @@ module.exports = function createClipboardManager(store, window, transport) {
   function state(){return {...prefs,canChooseCtrl:!!ctrlSide,shortcutFailed:prefs.enabled && registered!==prefs.shortcut,activeShortcut:registered||null};}
   configure({});
   ipcMain.handle('ll-clipboard',async(e,{action,value}={})=>{
-    if(e.sender!==window()?.webContents && !(e.sender===popup?.webContents && ['list','copy','appearance','thumbnail'].includes(action)))throw Error('Invalid window');
+    if(e.sender!==window()?.webContents && !(e.sender===popup?.webContents && ['list','copy','appearance','thumbnail','favorite'].includes(action)))throw Error('Invalid window');
     switch(action){
+      case 'favorite':{
+        const row=prefs.enabled&&db.prepare('SELECT type,data FROM local_clipboard WHERE id=?').get(value);
+        if(!row)throw Error('Item unavailable');
+        return favorite(row.type,row.data);
+      }
       case 'open':open();return;
       case 'days':if([1,7,30].includes(value))return configure({days:value});throw Error('Invalid retention');
       case 'images':return configure({images:value===true});

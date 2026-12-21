@@ -14,7 +14,10 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.5.0', 'Latest', [
+        versionBlock('1.6.0', 'Latest', [
+          ['My Favorites', ['Save text and attachments locally. Search by date, tag or keyword, export backups and forward selected items.']]
+        ]) +
+        versionBlock('1.5.0', '', [
           ['Shared folders', ['Invite another computer and compare files.']]
         ]) +
         versionBlock('1.4.0', '', [

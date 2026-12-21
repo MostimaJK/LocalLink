@@ -438,7 +438,9 @@ app.whenReady().then(async () => {
     if(event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)return;
     shellReady=true;enqueueShell();
   });
-  const clips=require('./lib/clipboard-manager')(globalDb,()=>mainWindow,()=>localSendInstance);
+  const favorites=require('./lib/favorites.cjs')({db:globalDb,window:()=>mainWindow,
+    copyImage,sendPaths:(...args)=>sendPaths(...args),sendText:request=>sendContent(request)});
+  const clips=require('./lib/clipboard-manager')(globalDb,()=>mainWindow,()=>localSendInstance,favorites.clip);
   staging=new StagingRegistry(globalDb.db);
   staging.recover();
   tempDirPath = path.join(app.getPath('userData'), 'temp');
@@ -566,7 +568,9 @@ app.whenReady().then(async () => {
   mainWindow.webContents.on('did-navigate',()=>{shellReady=false;stopBrowserShare();});
   mainWindow.webContents.on('render-process-gone', stopBrowserShare);
   mainWindow.once('closed', stopBrowserShare);
-  mainWindow.loadFile(path.join(__dirname, 'src/index.html'));
+  const previewFavorites=!app.isPackaged && process.argv.includes('--favorites-preview');
+  if(previewFavorites && !globalDb.getSetting('locallink.language',''))globalDb.setSetting('locallink.language','zh-Hans');
+  mainWindow.loadFile(path.join(__dirname, 'src/index.html'),previewFavorites?{hash:'favorites'}:{});
 
   // Use the same close policy for the caption button and native window close.
   mainWindow.on('close', event => {
@@ -1934,7 +1938,8 @@ app.whenReady().then(async () => {
       }globalDb.transfers.save({...row,path:null,fileRemoved:true});count++;}catch(error){errors.push(row.name+': '+error.message);}
     if(count)mainWindow?.webContents.send('locallink-history-changed',fromImageCard?{imageId:selection}:undefined);return {ok:!errors.length,count,error:errors.join('\n')};
   });
-  ipcMain.handle('locallink-send-content',async(event,request)=>{
+  ipcMain.handle('locallink-send-content',(_,request)=>sendContent(request));
+  async function sendContent(request){
     if(updatePreparing)return {ok:false,error:'Update in progress'};
     let temporaryFile,writingPath;
     try{
@@ -1961,7 +1966,7 @@ app.whenReady().then(async () => {
       if(writingPath)writingOutbox.delete(writingPath);
       if(temporaryFile)await fs.promises.unlink(temporaryFile).catch(error=>console.warn('Could not remove temporary content',error.message));
     }
-  });
+  }
   let imageDecoder;
   function decodeChatImage(file,options){
     if(!imageDecoder){
@@ -1973,8 +1978,10 @@ app.whenReady().then(async () => {
   }
   let lastClipboardRequest=0;
   ipcMain.handle('locallink-copy-image',async(event,id)=>{
+    return copyImage(globalDb.transfers.get(id));
+  });
+  async function copyImage(row){
     const request=++lastClipboardRequest;
-    const row=globalDb.transfers.get(id);
     let png;
     try{
       if(!row?.path||!['received','delivered'].includes(row.status)||!/[.](png|jpe?g|webp|gif)$/i.test(row.name))throw Error();
@@ -1991,13 +1998,22 @@ app.whenReady().then(async () => {
       catch(error){dlog('[Clipboard] Windows image write failed: '+(error.code||error.name));}
     }
     return {ok:false,error:llText('剪貼簿未寫入，請重試','剪贴板未写入，请重试','Clipboard write failed. Try again.')};
+  }
+  ipcMain.handle('locallink-copy-file',async(event,id)=>{
+    try{
+      if(process.platform!=='win32'||event.sender!==mainWindow?.webContents||event.senderFrame!==event.sender.mainFrame)throw Error();
+      await require('./lib/windows-file-clipboard.cjs')([completedFile(id).path]);
+      return {ok:true};
+    }catch{return {ok:false,error:llText('複製失敗','复制失败','Copy failed')};}
   });
-  ipcMain.handle('locallink-preview-transfer',async(event,id)=>{
+  ipcMain.handle('locallink-preview-transfer',async(event,request)=>{
+    const id=typeof request==='string'?request:request?.id,large=request?.large===true;
+    if(typeof id!=='string')return null;
     const record=globalDb.transfers.get(id);
     if(!record?.path||!['received','delivered'].includes(record.status)||!/[.](png|jpe?g|webp|gif)$/i.test(record.name))return null;
     try{
       const stat=await fs.promises.stat(record.path);if(stat.size>32*1024*1024)return null;
-      const preview=await decodeChatImage(record.path,{limitInputPixels:25000000}).rotate().resize({width:480,height:320,fit:'inside',withoutEnlargement:true}).png().toBuffer();
+      const preview=await decodeChatImage(record.path,{limitInputPixels:25000000}).rotate().resize({width:large?1600:480,height:large?1200:320,fit:'inside',withoutEnlargement:true}).png().toBuffer();
       return 'data:image/png;base64,'+preview.toString('base64');
     }catch{return null;}
   });
@@ -2007,6 +2023,7 @@ app.whenReady().then(async () => {
     event.returnValue=globalDb.transfers.folderSummary(batchId,root);
   });
   ipcMain.on('locallink-batch-summary',(event,id)=>{event.returnValue=globalDb.transfers.batchSummary(id);});
+  ipcMain.on('locallink-transfer-days',(event,query)=>{event.returnValue=globalDb.transfers.dailyCounts(query||{});});
   ipcMain.on('locallink-list-transfers',(event,query)=>{event.returnValue=globalDb.transfers.list(query||{}).map(row=>({...row,hasSendCache:row.direction==='outgoing'&&inOutbox(row)}));});
   ipcMain.handle('locallink-discover',async(event,address)=>{
     // Register only after the local certificate and listening port are available.
@@ -2191,6 +2208,7 @@ app.whenReady().then(async () => {
   const eligiblePeers=()=>Array.from(localSendInstance?.peers.values()||[]).filter(p=>p.protocol==='https' &&
     Date.now()-p.seen<45000 && globalDb.getSetting('locallink.trust.'+p.id,{}).paired===true);
   require('./lib/search-bridge.cjs').start({app,db:globalDb,onCall:async(name,args)=>{
+    if(['list_favorites','search_favorites','list_favorite_tags','read_favorite','add_favorite','suggest_favorite_tags'].includes(name))return favorites.agent(name,args);
     const permitted=()=>globalDb.getSetting('agent.enabled',false) && globalDb.getSetting('agent.search',true);
     if(!permitted())throw Error('Enable MCP file search in LocalLink settings');
     if(name==='list_send_devices')return eligiblePeers().map(({id,alias})=>({id,alias}));
@@ -2201,12 +2219,16 @@ app.whenReady().then(async () => {
     }
     const all=()=>(!searchRoot() || globalDb.getSetting('agent.searchAll',false)===true);
     const scope=file=>all()?path.parse(path.resolve(file)).root:searchRoot();
-    if(name==='search_local_files' && all())return finder.searchComputer(args.query,searchBackend());
-    if(name==='search_local_files')return finder.search(searchRoot(),args.query,searchBackend());
+    if(name==='search_local_files'){
+      const result=await (all()?finder.searchComputer(args.query,searchBackend()):finder.search(searchRoot(),args.query,searchBackend()));
+      result.results=result.results.filter(row=>!favorites.privatePath(row.path));
+      return result;
+    }
     if(name!=='send_local_file')throw Error('Unknown tool');
     const peer=eligiblePeers().find(p=>p.id===args.peerId);
     if(!peer)throw Error('Choose an online paired device');
     const file=await finder.validate(scope(args.path),args.path);
+    if(favorites.privatePath(file.path)||favorites.privatePath(await fs.promises.realpath(file.path)))throw Error('Private library');
     if(!permitted()||!eligiblePeers().some(p=>p.id===peer.id))throw Error('Permission or peer changed');
     const checked=await finder.validate(scope(file.path),file.path);
     if(checked.path!==file.path||checked.modified!==file.modified||checked.size!==file.size)throw Error('File changed');
@@ -2254,7 +2276,12 @@ app.whenReady().then(async () => {
     }catch(error){event.sender.send('locallink-file-error',error.message);}
   });
   ipcMain.handle('locallink-forward-file',async(event,{id,peerId})=>{
-    try{return await sendPaths(peerId,[completedFile(id).path]);}
+    try{
+      const row=globalDb.transfers.get(id);
+      if(row?.kind==='text'&&['received','delivered'].includes(row.status)&&row.text)
+        return await sendContent({peerId,text:row.text});
+      return await sendPaths(peerId,[completedFile(id).path]);
+    }
     catch(error){return {ok:false,error:error.message};}
   });
   ipcMain.handle('locallink-open-transfer',async(event,request)=>{

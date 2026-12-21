@@ -9,6 +9,7 @@ test('notifications float without resizing the window and respect user preferenc
   await page.evaluate(()=>{window.I18n.set('zh-Hans');window.Toast.show('LocalLink','one-click.jpg — 已接收','success');});
   const toast=page.locator('#toast-container');
   await expect(toast).toBeVisible();
+  expect(await toast.evaluate(el=>el.matches(':popover-open'))).toBe(false);
   const rect=await toast.boundingBox();
   expect(rect.x+rect.width).toBeGreaterThan(await page.evaluate(()=>innerWidth-25));
   expect(rect.y).toBe(52);

@@ -38,6 +38,8 @@ const common = [
   "!node_modules/lucide/dist/umd/!(lucide.min.js)",
   "!node_modules/better-sqlite3/{src,deps}{,/**/*}",
   "!node_modules/better-sqlite3/binding.gyp",
+  "!node_modules/chinese-conv/dist/{*.map,*.d.*,phrase.*}",
+  "!node_modules/markdown-it/dist/{*.map,*.mjs,*.js,browser/*.map,browser/*.umd.min.js}",
   "!node_modules/**/*.js.map",
   "!node_modules/**/*.d.ts",
   "!node_modules/node-addon-api/**/*.{h,gyp,gypi}",

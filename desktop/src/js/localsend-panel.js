@@ -126,7 +126,7 @@ window.LocalSendPanel = {
   return labels[error]?this.text(...labels[error]):error;
  },
  size(bytes){if(!Number.isFinite(bytes))return '';const units=['B','KB','MB','GB'];let u=0;while(bytes>=1000&&u<3){bytes/=1000;u++;}return (u?bytes.toFixed(1):bytes)+' '+units[u];},
- searchPeer:null,
+ browsers:new Map(),
  searchPositions:new Map(),
  progressMetrics(record){
   const size=Number(record.size)||0, bytes=Math.max(0,Math.min(Number(record.bytes)||0,size));
@@ -169,9 +169,9 @@ window.LocalSendPanel = {
   modal.innerHTML='<h2 id="ll-forward-heading"></h2><div class="ll-forward-source"><strong></strong><span></span></div>'+
    '<label class="ll-forward-search">'+this.conversationIcon('search')+'<input type="search" autofocus></label>'+
    '<div class="ll-forward-list" role="radiogroup"></div><footer><button type="button"></button><button type="button"></button></footer>';
-  modal.querySelector('h2').textContent=paths?t('選擇接收裝置','选择接收设备','Choose recipient'):t('轉發給裝置','转发给设备','Forward to device');
+  modal.querySelector('h2').textContent=paths?t('選擇接收裝置','选择接收设备','Choose recipient'):t('轉發','转发','Forward');
   const file=modal.querySelector('strong');
-  file.textContent=record.name;file.title=record.name;
+  file.textContent=record.kind==='text'?(record.text||'').slice(0,120):record.name;file.title=file.textContent;
   modal.querySelector('.ll-forward-source span').textContent=paths?String(paths.length)+t(' 個項目',' 个项目',' items'):this.size(record.size);
   if(paths)modal.appendSelection=more=>{
    paths=[...new Set([...paths,...more])];
@@ -217,6 +217,7 @@ window.LocalSendPanel = {
     const name=devices.name(p),ip=paths&&!devices.isNearby(p)&&!p.manualEndpoint?t('離線 · 上線後傳送','离线 · 上线后发送','Offline · queue for later'):p.ip||'';
     return {id:p.userId,name,ip,icon:devices.icon(p),match:[name,p.username,ip].join(' ').toLowerCase()};
    });
+   if(!paths)entries.unshift({id:'favorites',name:t('我的收藏','我的收藏','My Favorites'),ip:t('儲存在本機','保存在本机','Save locally'),icon:'gallery-vertical-end',match:'我的收藏 my favorites'});
    render();
   };
   search.oninput=render;
@@ -226,9 +227,10 @@ window.LocalSendPanel = {
    if(!peerId)return;
    modal.close();
    if(paths)return this.stageExplorer(peerId,paths);
+   if(peerId==='favorites')return window.Favorites.transfer(record);
    try{
     const result=await window.orbitAPI.invoke('locallink-forward-file',{id:record.id,peerId});
-    if(!result.ok)throw Error(this.errorLabel(result.error));
+    if(!result.ok||result.remaining?.length)throw Error(this.errorLabel(result.error||'Transfer incomplete'));
     window.Toast?.show('LocalLink',t('已轉發','已转发','Forwarded'),'success');
    }catch(error){window.Toast?.show('LocalLink',error.message,'error');}
   };
@@ -312,37 +314,58 @@ window.LocalSendPanel = {
   const menu=document.createElement('div');
   menu.popover='auto';
   menu.className='ll-file-menu';
-  menu.setAttribute('role','menu');
   menu.setAttribute('aria-label',record.name);
   const item=(label,icon,action)=>{
    const button=document.createElement('button');
-   button.setAttribute('role','menuitem');
    button.innerHTML=this.conversationIcon(icon);
    button.append(label);
    button.onclick=()=>{menu.hidePopover();action();};
    menu.append(button);
    return button;
   };
-  item(t('複製路徑','复制路径','Copy path'),'copy',()=>{
-   const ok=window.orbitAPI.writeClipboard(record.path);
-   window.Toast?.show('LocalLink',ok?t('已複製路徑','已复制路径','Path copied'):t('複製失敗','复制失败','Copy failed'),ok?'success':'error');
-  }).dataset.copyPath=record.id;
   item(t('轉發','转发','Forward'),'forward',()=>this.forwardFile(record)).dataset.forwardMenu=record.id;
-  item(t('臨時分享連結','临时分享链接','Temporary link'),'link',()=>this.temporaryLink(record)).dataset.tempLink=record.id;
-  if(record.integrity?.digest)item(t('複製校驗值','复制校验值','Copy checksum')+' · '+record.integrity.algorithm,'shield-check',()=>window.orbitAPI.writeClipboard(record.integrity.digest));
+  item(window.Favorites.label(),'gallery-vertical-end',()=>window.Favorites.transfer(record));
+  const copy=(label,action,icon='copy')=>item(label,icon,async()=>{
+   let ok=false;
+   try{ok=await action();}catch{}
+   window.Toast?.show('LocalLink',ok?t('已複製','已复制','Copied'):t('複製失敗','复制失败','Copy failed'),ok?'success':'error');
+  });
+  const api=window.orbitAPI;
+  if(record.kind==='text'){
+   copy(t('複製文字','复制文字','Copy text'),()=>api.writeClipboard(record.text)).classList.add('group-start');
+  }else{
+   if(/\.(png|jpe?g|webp|gif)$/i.test(record.name))
+    copy(t('複製圖片','复制图片','Copy image'),async()=> (await api.invoke('locallink-copy-image',record.id)).ok,'image');
+   if(api.platform==='win32')copy(t('複製檔案','复制文件','Copy file'),async()=> (await api.invoke('locallink-copy-file',record.id)).ok);
+   copy(t('複製路徑','复制路径','Copy path'),()=>api.writeClipboard(record.path),'link').dataset.copyPath=record.id;
+   menu.children[2].classList.add('group-start');
+   if(record.integrity?.digest)copy(t('複製校驗值','复制校验值','Copy checksum')+' · '+record.integrity.algorithm,()=>api.writeClipboard(record.integrity.digest),'shield-check');
+   const open=async folder=>{
+    const result=await api.invoke('locallink-open-transfer',{id:record.id,folder});
+    if(!result.ok)window.Toast?.show('LocalLink',this.errorLabel(result.error),'error');
+   };
+   item(t('開啟','打开','Open'),'file',()=>open(false)).classList.add('group-start');
+   item(t('開啟資料夾','打开文件夹','Show in folder'),'folder-open',()=>open(true));
+   item(t('臨時分享連結','临时分享链接','Temporary link'),'link',()=>this.temporaryLink(record)).dataset.tempLink=record.id;
+  }
   if(row.openGrant&&window.orbitAPI.dbGetSetting('agent.enabled',false)){
    item(t('MCP 授權','MCP 授权','MCP access'),'shield',row.openGrant);
   }
-  menu.onkeydown=event=>{
-   if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
-    event.preventDefault();
-    const first=menu.firstElementChild,last=menu.lastElementChild;
-    (event.key==='Home'?first:event.key==='End'?last:document.activeElement===first?last:first).focus();
-   }else if(event.key==='Tab')menu.hidePopover();
+  this.presentMenu(menu,x,y,row.closest('dialog')||document.body);
+ },
+ presentMenu(menu,x,y,parent=document.body){
+  menu.setAttribute('role','menu');
+  menu.querySelectorAll('button').forEach(el=>el.setAttribute('role','menuitem'));
+  menu.onkeydown=e=>{
+   if(e.key==='Tab'){menu.hidePopover();return;}
+   if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+   e.preventDefault();e.stopPropagation();
+   const first=menu.firstElementChild,last=menu.lastElementChild;
+   (e.key==='ArrowUp'?e.target.previousElementSibling||last:e.key==='ArrowDown'?e.target.nextElementSibling||first:e.key==='Home'?first:last).focus();
   };
   menu.ontoggle=()=>{if(!menu.matches(':popover-open'))menu.remove();};
   // Keep the popover inside the active modal when opened from history.
-  (row.closest('dialog')||document.body).append(menu);
+  parent.append(menu);
   menu.showPopover();
   menu.style.left=Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+'px';
   menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+'px';
@@ -351,7 +374,7 @@ window.LocalSendPanel = {
  bindFileActions(container,records){
   for(const row of container.querySelectorAll('.ll-history-row,.ll-transfer[data-transfer-id]')){
    const record=records.get(row.dataset.transferId||row.dataset.historyId);
-   if(!record?.path||record.kind==='text'||!['received','delivered'].includes(record.status))continue;
+   if(!record||(!record.path&&record.kind!=='text')||!['received','delivered'].includes(record.status))continue;
    const target=row.querySelector('.ll-bubble')||row;
    target.oncontextmenu=event=>{
     const selection=window.getSelection();
@@ -365,6 +388,7 @@ window.LocalSendPanel = {
     const rect=event.target.getBoundingClientRect();
     this.showFileMenu(row,record,rect.left,rect.bottom);
    };
+   if(record.kind==='text')continue;
    const handle=row.querySelector('.ll-file-main,[data-history-peer]');
    if(handle){
     handle.draggable=true;
@@ -447,17 +471,24 @@ window.LocalSendPanel = {
   const queueable=!canSend&&/^localsend:[0-9a-f]{64}$/.test(peer.userId);
   const name=window.LocalLinkDevices.name(peer);
   const query=this.queries.get(peer.userId)||'',limit=100,offset=this.offsets.get(peer.userId)||0;
-  const records=window.orbitAPI.sendSync('locallink-list-transfers',{peerId:peer.userId,query,limit,offset}).reverse();
-  const latest=offset?window.orbitAPI.sendSync('locallink-list-transfers',{peerId:peer.userId,query,limit:1})[0]:records.at(-1);
+  const browser=window.ConversationBrowser;
+  if(!this.browsers.has(peer.userId))this.browsers.set(peer.userId,{mode:'',kind:'',day:'',month:browser.dayKey(new Date()).slice(0,7)});
+  const browse=this.browsers.get(peer.userId);
+  const filter={peerId:peer.userId,query,conversation:true,chatKind:browse.kind,...browser.bounds(browse.day)};
+  const filterKey=browse.kind||browse.day?JSON.stringify([query,browse.kind,browse.day]):query;
+  const records=window.orbitAPI.sendSync('locallink-list-transfers',{...filter,limit,offset}).reverse();
+  const latest=offset?window.orbitAPI.sendSync('locallink-list-transfers',{...filter,limit:1})[0]:records.at(-1);
   const latestId=String(latest?.id||'');
-  const changed=same&&old.dataset.query===query&&latestId&&old.dataset.latest!==latestId;
+  const changed=same&&old.dataset.query===filterKey&&latestId&&old.dataset.latest!==latestId;
+  const appended=changed&&(!old.dataset.latest||recordsByIdIncludesPrevious());
+  function recordsByIdIncludesPrevious(){return records.slice(0,-1).some(r=>r.id===old.dataset.latest)}
   const incoming=changed&&(latest.direction==='incoming'||latest.status==='received');
   if(incoming&&offset){
    this.offsets.delete(peer.userId);
    this.render(peer,host);return;
   }
-  const follow=!same||incoming||(!offset&&(gap<=2||(changed&&nearEnd)));
-  const pendingSent=!follow&&same&&(changed||old.dataset.pendingSent==='true')&&old.dataset.query===query;
+  const follow=!same||old.dataset.query!==filterKey||incoming||(!offset&&(gap<=2||(changed&&nearEnd)));
+  const pendingSent=!follow&&same&&(changed||old.dataset.pendingSent==='true')&&old.dataset.query===filterKey;
   const icon=type=>this.conversationIcon(type);
   const locale=window.I18n.locale==='en'?'en':window.I18n.locale==='zh-Hans'?'zh-CN':'zh-TW';
   const dayFormat=new Intl.DateTimeFormat(locale,{year:'numeric',month:'long',day:'numeric'});
@@ -465,6 +496,7 @@ window.LocalSendPanel = {
   const recordsById=new Map(records.map(record=>[record.id,record]));
   let lastDate='', feed='';
   const previousCards=same?old._fileCards:null;
+  let finishes=0;
   const fileCards=new Map();
   const fileMarkup=new Map();
   function addFileCard(id,html){
@@ -488,7 +520,7 @@ window.LocalSendPanel = {
    const date=new Date(r.startedAt||r.time), day=dayFormat.format(date);
    if(day!==lastDate){feed+='<div class="ll-date"><span>'+esc(day)+'</span></div>';lastDate=day;}
    const incoming=r.direction==='incoming'||r.status==='received';
-   const group=!query&&r.name?.includes('/')&&folders.get(folderKey(r));
+   const group=!filterKey&&r.name?.includes('/')&&folders.get(folderKey(r));
    if(group){
     const key=folderKey(r),expanded=this.expandedBatches.has(key);
     if(!visibleBatches.has(key)){
@@ -504,7 +536,7 @@ window.LocalSendPanel = {
       '<button data-show-batch="'+esc(key)+'" aria-expanded="'+expanded+'">'+icon(expanded?'chevron-up':'chevron-down')+(expanded?t('收合','收起','Collapse'):t('展開','展开','Expand'))+'</button></div></div></article>';
     }
     if(!expanded&&!['failed','cancelled','transferring','receiving'].includes(r.status))continue;
-   }else if(r.batchCount>8 && !query){
+   }else if(r.batchCount>8 && !filterKey){
     if(!visibleBatches.has(r.batchId)){
      visibleBatches.add(r.batchId);
      const batch=this.batches.get(r.batchId)||window.orbitAPI.sendSync('locallink-batch-summary',r.batchId);
@@ -516,7 +548,7 @@ window.LocalSendPanel = {
    }
    const done=['delivered','received'].includes(r.status), failed=r.status==='failed';
    const active=['queued','preparing','awaiting','transferring','receiving','verifying','confirming'].includes(r.status);
-   const progress=Number.isFinite(r.bytes)&&['transferring','receiving','confirming'].includes(r.status);
+   const progress=Number.isFinite(r.bytes)&&['transferring','receiving','confirming','verifying'].includes(r.status);
    const ext=(r.name.split('.').pop()||'').toLowerCase();
    const appIcons={exe:'app-window',msi:'package',apk:'smartphone',dmg:'hard-drive',pkg:'package',deb:'package',appimage:'package'};
    const fileIcon=Object.hasOwn(appIcons,ext)?appIcons[ext]:['png','jpg','jpeg','webp','gif'].includes(ext)?'file-image':['mp4','mov','mkv'].includes(ext)?'file-video':['zip','7z','rar'].includes(ext)?'file-archive':'file-text';
@@ -529,7 +561,7 @@ window.LocalSendPanel = {
    const trashLabel=canClean?
     (incoming?t('將這張圖片移到資源回收筒','将这张图片移到回收站','Move this image to the Recycle Bin'):t('清理這張圖片的快取','清理这张图片的缓存','Clear this cached image')):
     t('原始檔案沒有快取','原始文件没有缓存','Original file has no cached copy');
-   const status='<div class="ll-file-state '+(failed?'ll-error':'')+'">'+icon(failed?'circle-alert':done?'check-check':'clock-3')+'<span>'+esc(this.statusLabel(r.status))+'</span></div>';
+   const status='<div class="ll-file-state '+(failed?'ll-error':'')+'">'+(done||progress?LinkMotion.statusRing(r.bytes,r.size,done):icon(failed?'circle-alert':'clock-3'))+'<span>'+esc(this.statusLabel(r.status))+'</span></div>';
    const cancelLabel=t('取消本批次','取消本批次','Cancel batch');
    const retry=!incoming&&(failed||r.status==='cancelled');
    addFileCard(r.id,'<article class="ll-transfer '+(group?'ll-folder-entry ':'')+(incoming?'ll-incoming':'ll-outgoing')+'" data-transfer-id="'+esc(r.id)+'" data-status="'+esc(r.status)+'">'+
@@ -553,15 +585,23 @@ window.LocalSendPanel = {
   host.style.display='flex';host.style.flexDirection='column';
   const shell=document.createElement('template');
   const feedback=this.feedback.get(peer.userId);
-  const searching=this.searchPeer===peer.userId||!!query;
-  const searchLabel=t('搜尋檔案','搜索文件','Search files');
+  // Starting a send returns the right side of the timeline to outgoing file actions.
+  if(busy||(!hadDraft&&this.droppedFiles.get(peer.userId)?.length)){
+   browse.mode='';this.searchPositions.delete(peer.userId);
+  }
+  const searching=!!browse.mode;
+  const searchLabel=t('搜尋記錄','搜索记录','Search history');
+  const calendarLabel=t('按日期查找','按日期查找','Jump to date');
   const prevLabel=t('上一個結果','上一个结果','Previous result');
   const nextLabel=t('下一個結果','下一个结果','Next result');
   const closeLabel=t('關閉搜尋','关闭搜索','Close search');
   shell.innerHTML='<section class="ll-conversation">'+
-   '<header class="chat-header ll-chat-header"><span class="ll-device-icon">'+icon(window.LocalLinkDevices.icon(peer))+'</span><div class="ll-peer-heading"><h2>'+esc(name)+'</h2><p><span class="ll-presence '+(nearby?'online':'')+'"></span>'+t(nearby?'附近的裝置':'裝置離線',nearby?'附近的设备':'设备离线',nearby?'Nearby device':'Device offline')+'<span class="ll-protocol"> · '+esc(window.LocalLinkDevices.clientLabel(peer))+'</span></p></div><span class="ll-header-route"><select id="device-transfer-route" aria-label="'+t('傳輸路線','传输线路','Transfer route')+'"><option>'+t('自動','自动','Auto')+'</option></select></span><button type="button" class="ll-icon-button" id="ll-find" aria-label="'+searchLabel+'" title="'+searchLabel+' (Ctrl / ⌘ + F)" aria-expanded="'+searching+'" aria-controls="ll-find-bar">'+icon('search')+'</button><button id="ll-open-receive-folder" class="ll-header-folder" title="'+t('開啟接收資料夾','打开接收文件夹','Open receive folder')+'">'+icon('folder-open')+'<span>'+t('開啟資料夾','打开文件夹','Open folder')+'</span></button><button id="btn-device-details" class="ll-icon-button" title="'+t('裝置詳情','设备详情','Device details')+'" aria-label="'+t('裝置詳情','设备详情','Device details')+'">'+icon('info')+'</button></header>'+
-   '<div class="ll-conversation-tools" id="ll-find-bar" '+(searching?'':'hidden')+'>'+icon('search')+'<input id="ll-search-files" type="search" value="'+esc(query)+'" placeholder="'+t('搜尋此裝置的檔案','搜索此设备的文件','Search files on this device')+'" aria-label="'+searchLabel+'"><span role="status">'+(query?records.length+(records.length===limit?'+':''):'')+'</span><button class="ll-icon-button" id="ll-prev-find" title="'+prevLabel+'" aria-label="'+prevLabel+'" '+(!query||records.length<2?'disabled':'')+'>'+icon('chevron-up')+'</button><button class="ll-icon-button" id="ll-next-find" title="'+nextLabel+'" aria-label="'+nextLabel+'" '+(!query||records.length<2?'disabled':'')+'>'+icon('chevron-down')+'</button><button type="button" class="ll-icon-button" id="ll-end-find" title="'+closeLabel+'" aria-label="'+closeLabel+'">'+icon('x')+'</button></div>'+
-   '<div class="ll-timeline" role="region" aria-label="'+t('檔案會話','文件会话','File conversation')+'" tabindex="0" data-peer-id="'+esc(peer.userId)+'">'+(offset?'<button id="ll-newer-records" class="ll-load-more">'+t('較新記錄','较新记录','Newer records')+'</button>':'')+(records.length===limit?'<button id="ll-more-records" class="ll-load-more">'+t('載入更早記錄','加载更早记录','Load earlier records')+'</button>':'')+(feed||(query?'<p class="ll-conversation-empty">'+t('沒有符合的檔案','没有匹配的文件','No matching files')+'</p>':'<div class="ll-conversation-empty"><span class="ll-empty-icon">'+icon('files')+'</span><h3>'+t('與此裝置分享檔案','与此设备分享文件','Share files with this device')+'</h3><p>'+t('傳送和接收的檔案會依時間顯示在這裡','发送和接收的文件会按时间显示在这里','Sent and received files appear here in order')+'</p></div>'))+'</div>'+
+   '<header class="chat-header ll-chat-header"><span class="ll-device-icon">'+icon(window.LocalLinkDevices.icon(peer))+'</span><div class="ll-peer-heading"><h2>'+esc(name)+'</h2><p><span class="ll-presence '+(nearby?'online':'')+'"></span>'+t(nearby?'附近的裝置':'裝置離線',nearby?'附近的设备':'设备离线',nearby?'Nearby device':'Device offline')+'<span class="ll-protocol"> · '+esc(window.LocalLinkDevices.clientLabel(peer))+'</span></p></div><span class="ll-header-route"><select id="device-transfer-route" aria-label="'+t('傳輸路線','传输线路','Transfer route')+'"><option>'+t('自動','自动','Auto')+'</option></select></span><button type="button" class="ll-icon-button" id="ll-find" aria-label="'+searchLabel+'" title="'+searchLabel+' (Ctrl / ⌘ + F)" aria-expanded="'+(browse.mode==='search')+'" aria-controls="ll-find-popup">'+icon('search')+'</button><button type="button" class="ll-icon-button" id="ll-date-find" title="'+calendarLabel+' (Ctrl / ⌘ + G)" aria-label="'+calendarLabel+'" aria-controls="ll-find-popup" aria-expanded="'+(browse.mode==='calendar')+'">'+icon('calendar-days')+'</button><button id="ll-open-receive-folder" class="ll-header-folder" title="'+t('開啟接收資料夾','打开接收文件夹','Open receive folder')+'">'+icon('folder-open')+'<span>'+t('開啟資料夾','打开文件夹','Open folder')+'</span></button><button id="btn-device-details" class="ll-icon-button" title="'+t('裝置詳情','设备详情','Device details')+'" aria-label="'+t('裝置詳情','设备详情','Device details')+'">'+icon('info')+'</button></header>'+
+   '<div class="ll-browse-types"></div>'+
+   '<aside class="ll-browse-popup" id="ll-find-popup" '+(searching?'':'hidden')+'><div class="fv-row"><h3></h3><button type="button" class="ll-icon-button" id="ll-end-find" title="'+closeLabel+'" aria-label="'+closeLabel+'">'+icon('x')+'</button></div>'+
+   '<div class="ll-conversation-tools" id="ll-find-bar">'+icon('search')+'<input id="ll-search-files" type="search" value="'+esc(query)+'" placeholder="'+t('搜尋訊息或檔名','搜索消息或文件名','Messages or filenames')+'" aria-label="'+searchLabel+'"><span role="status">'+(query?records.length+(records.length===limit?'+':''):'')+'</span><button class="ll-icon-button" id="ll-prev-find" title="'+prevLabel+'" aria-label="'+prevLabel+'" '+(!query||records.length<2?'disabled':'')+'>'+icon('chevron-up')+'</button><button class="ll-icon-button" id="ll-next-find" title="'+nextLabel+'" aria-label="'+nextLabel+'" '+(!query||records.length<2?'disabled':'')+'>'+icon('chevron-down')+'</button></div>'+
+   '<div class="ll-date-grid"></div><div class="ll-matches"></div></aside>'+
+   '<div class="ll-timeline" role="region" aria-label="'+t('檔案會話','文件会话','File conversation')+'" tabindex="0" data-peer-id="'+esc(peer.userId)+'">'+(offset?'<button id="ll-newer-records" class="ll-load-more">'+t('較新記錄','较新记录','Newer records')+'</button>':'')+(records.length===limit?'<button id="ll-more-records" class="ll-load-more">'+t('載入更早記錄','加载更早记录','Load earlier records')+'</button>':'')+(feed||(filterKey?'<p class="ll-conversation-empty">'+t('沒有符合的檔案','没有匹配的文件','No matching files')+'</p>':'<div class="ll-conversation-empty"><span class="ll-empty-icon">'+icon('files')+'</span><h3>'+t('與此裝置分享檔案','与此设备分享文件','Share files with this device')+'</h3><p>'+t('傳送和接收的檔案會依時間顯示在這裡','发送和接收的文件会按时间显示在这里','Sent and received files appear here in order')+'</p></div>'))+'</div>'+
    '<footer class="ll-composer"><p id="localsend-feedback" role="status"'+(feedback?.temporary?' class="ll-feedback-neutral"':'')+'>'+esc(feedback?.message||'')+'</p><div class="ll-compose-wrapper ll-capsule"><button id="localsend-send" class="ll-icon-button" title="'+t('選擇檔案','选择文件','Choose files')+'" aria-label="'+t('選擇檔案','选择文件','Choose files')+'" '+(busy||(!canSend&&!queueable)?'disabled':'')+'>'+icon('file')+'</button><textarea id="ll-message-input" rows="1" maxlength="65000" placeholder="'+t(canSend?'輸入文字、連結，或拖入檔案':'裝置離線，仍可查看記錄',canSend?'输入文字、链接，或拖入文件':'设备离线，仍可查看记录',canSend?'Write text, a link, or drop files':'Offline — saved history is available')+'" aria-label="'+t('文字或連結','文字或链接','Text or link')+'">'+esc(this.drafts.get(peer.userId)||'')+'</textarea><button id="ll-send-text" class="ll-send" '+(busy||!canSend||!this.drafts.get(peer.userId)?.trim()?'disabled':'')+'>'+icon('send')+'</button></div></footer></section>';
   const next=shell.content.firstElementChild;
   const nextTimeline=next.querySelector('.ll-timeline');
@@ -588,6 +628,13 @@ window.LocalSendPanel = {
   for(const card of timeline.querySelectorAll('article[data-transfer-id]')){
    const id=card.dataset.transferId;
    const record=recordsById.get(id);
+   if(previousCards&&finishes<4&&['received','delivered'].includes(record?.status)&&!(record.batchCount>8)){
+     const prior=previousCards.get(id);
+     if(prior&&prior!==card&&prior.querySelector('progress')){
+       const arc=prior.querySelector('.ll-arc');
+       if(arc){LinkMotion.finish(card,arc);finishes++}
+     }
+   }
    const timestamp=Number(record?.startedAt||record?.time);
    const eligible=!query && ['delivered','received'].includes(record?.status)
     && card.querySelector('.ll-message-meta') && Number.isFinite(timestamp);
@@ -599,6 +646,7 @@ window.LocalSendPanel = {
    if(previous)previous.card.classList.toggle('ll-joined-below',joins);
    if(!eligible)card.classList.remove('ll-joined-below');
    previous=eligible?{card,timestamp,batch,incoming:card.classList.contains('ll-incoming')}:null;
+   if(!same||old.dataset.query!==filterKey)card.classList.remove('ll-find-hit');
    card._markup=fileMarkup.get(id);
    fileCards.set(id,card);
   }
@@ -629,7 +677,7 @@ window.LocalSendPanel = {
    host.querySelector('.ll-compose-wrapper').before(details);
   }
   timeline.dataset.latest=latestId;
-  timeline.dataset.query=query;
+  timeline.dataset.query=filterKey;
   timeline.dataset.pendingSent=String(Boolean(pendingSent));
   const jump=document.createElement('button');
   jump.className='ll-jump-latest';
@@ -787,9 +835,6 @@ window.LocalSendPanel = {
   host.querySelectorAll('[data-transfer-id]').forEach(card=>{
    const r=recordsById.get(card.dataset.transferId);
    if(!r||r.direction!=='incoming'||r.status!=='received')return;
-   card.oncontextmenu=e=>{
-    e.preventDefault();e.stopPropagation();card.openGrant();
-   };
    card.openGrant=()=>{
     const key='agent.item.'+r.id,allowed=window.orbitAPI.dbGetSetting(key,false);
     const dlg=document.createElement('dialog'),btn=document.createElement('button');
@@ -801,56 +846,11 @@ window.LocalSendPanel = {
   host.querySelectorAll('[data-copy]').forEach(button=>button.onclick=()=>window.orbitAPI.send('write-clipboard',recordsById.get(button.dataset.copy)?.text||''));
   host.querySelectorAll('[data-preview]').forEach(async img=>{
    const id=img.dataset.preview;
+   LinkMotion.transferPreview(img,id);
    const src=await this.previews.get(id,()=>img.isConnected);if(src&&img.isConnected){const follow=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<60;const before=timeline.scrollTop;img.onload=()=>{if(follow&&Math.abs(timeline.scrollTop-before)<2)timeline.scrollTop=timeline.scrollHeight;};img.src=src;img.hidden=false;}
   });
 
-  const find=host.querySelector('#ll-find'), field=host.querySelector('#ll-search-files');
-  const toggleSearch=open=>{
-   this.searchPeer=open?peer.userId:null;
-   const bar=host.querySelector('#ll-find-bar');
-   bar.hidden=!open;bar.classList.toggle('ll-enter',open);
-   find.setAttribute('aria-expanded',String(open));
-   if(open){field.focus();field.select();return;}
-   find.focus({preventScroll:true});
-   const restored=this.searchPositions.get(peer.userId);
-   if(field.value||query||offset!==(restored?.offset??offset)){
-    this.queries.delete(peer.userId);
-    this.offsets.set(peer.userId,restored?.offset||0);
-    this.render(peer,host);
-   }
-   if(restored){
-    host.querySelector('.ll-timeline').scrollTop=restored.top;
-    this.searchPositions.delete(peer.userId);
-   }
-  };
-  find.onclick=()=>{
-   if(find.getAttribute('aria-expanded')==='false')this.searchPositions.set(peer.userId,{top:timeline.scrollTop,offset});
-   toggleSearch(find.getAttribute('aria-expanded')!=='true');
-  };
-  host.querySelector('#ll-end-find').onclick=()=>toggleSearch(false);
-  const moveResult=step=>{
-   if(!query)return;
-   const hits=[...timeline.querySelectorAll('[data-transfer-id]')];
-   if(!hits.length)return;
-   const current=hits.findIndex(el=>el.classList.contains('ll-find-hit'));
-   const index=current<0?(step<0?hits.length-1:0):(current+step+hits.length)%hits.length;
-   hits[current]?.classList.remove('ll-find-hit');
-   hits[index].classList.add('ll-find-hit');
-   hits[index].scrollIntoView({block:'center'});
-   host.querySelector('#ll-find-bar [role=status]').textContent=(index+1)+' / '+hits.length;
-  };
-  host.querySelector('#ll-prev-find').onclick=()=>moveResult(-1);
-  host.querySelector('#ll-next-find').onclick=()=>moveResult(1);
-  field.onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'){e.preventDefault();moveResult(e.shiftKey?-1:1);}};
-  field.oninput=event=>{
-   if(event.isComposing)return;
-   this.queries.set(peer.userId,field.value);
-   this.offsets.delete(peer.userId);
-   this.render(peer,host);
-  };
-  field.oncompositionend=()=>queueMicrotask(()=>{
-   if(field.isConnected&&field.value!==query)field.oninput({});
-  });
+  browser.bind({panel:this,host,peer,records,timeline,filter,offset,limit,locale,folderKey});
   host.querySelector('#ll-more-records')?.addEventListener('click',()=>{this.offsets.set(peer.userId,offset+limit);this.render(peer,host);});
   host.querySelector('#ll-newer-records')?.addEventListener('click',()=>{this.offsets.set(peer.userId,Math.max(0,offset-limit));this.render(peer,host);});
   host.querySelectorAll('[data-retry]').forEach(button=>button.onclick=async()=>{const r=recordsById.get(button.dataset.retry);let pin;if(r?.error?.includes('HTTP 401')){pin=await this.askPin();if(pin===null)return;}run('locallink-retry-transfer',{id:button.dataset.retry,pin});});
@@ -1031,6 +1031,9 @@ window.LocalSendPanel = {
    };
   }
   timeline.scrollTop=follow?timeline.scrollHeight:top;
+  if(appended&&follow&&!filterKey&&!offset&&!(latest.batchCount>1)){
+   LinkMotion.arrival(fileCards.get(latest.id));
+  }
   updateJump();
   host.querySelector('.ll-conversation').dataset.dropLabel=t('放開以準備傳送給 ','松开以准备发送给 ','Drop to prepare files for ')+name;
   this.bindFileDrop(host.querySelector('.ll-conversation'),()=>canSend||queueable,paths=>{
@@ -1073,8 +1076,9 @@ window.orbitAPI.on('locallink-transfer-result',record=>{
  if(state.activeChatId===record.peerId&&!window.LocalSendPanel.deferHidden(record.peerId)){
   const panel=window.LocalSendPanel,host=window.ChatPanel.container;
   const card=host.querySelector('[data-transfer-id="'+CSS.escape(record.id)+'"]');
-  if(card?.dataset.status===record.status&&['transferring','receiving'].includes(record.status)&&card.querySelector('progress')){
+  if(card?.dataset.status===record.status&&['transferring','receiving','confirming','verifying'].includes(record.status)&&card.querySelector('progress')){
    card.querySelector('progress').value=Math.min(record.bytes||0,record.size);
+   card.querySelector('.ll-arc')?.setAttribute('stroke-dashoffset',1-LinkMotion.fraction(record.bytes,record.size));
    card.querySelector('.ll-progress-metrics').textContent=panel.progressMetrics(record);
   }else{const peer=state.friends.find(p=>p.userId===record.peerId);if(peer)panel.render(peer,host);}
  }
@@ -1138,7 +1142,10 @@ document.addEventListener('keydown',event=>{
   event.preventDefault();
   if(find.getAttribute('aria-expanded')==='false')find.click();
   else { const input=document.getElementById('ll-search-files');input?.focus();input?.select(); }
- }else if(event.key==='Escape'&&find.getAttribute('aria-expanded')==='true'){
+ }else if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='g'){
+  event.preventDefault();const calendar=document.getElementById('ll-date-find');
+  if(calendar?.getAttribute('aria-expanded')==='false')calendar.click();
+ }else if(event.key==='Escape'&&document.querySelector('#ll-find-popup:not([hidden])')){
   event.preventDefault();document.getElementById('ll-end-find')?.click();
  }
 });

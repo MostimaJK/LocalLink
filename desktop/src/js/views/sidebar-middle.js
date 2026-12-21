@@ -804,11 +804,23 @@ window.SidebarMiddle = {
     const matchedPeers=new Set(query?window.orbitAPI.sendSync('locallink-list-transfers',{query,limit:1000}).map(r=>r.peerId):[]);
     const rows = sets[scope].filter(f => (devices.name(f) + ' ' + f.username).toLowerCase().includes(query)||matchedPeers.has(f.userId));
     rows.forEach(friend => {
-      html += '<div class="ll-device-row '+(state.activeChatId===friend.userId?'is-selected':'')+'"><div style="flex:1;min-width:0">' + self._buildFriendRowHtml(friend, state, {reopen:true}) + '</div><button data-favorite-id="' + window.Sanitize.escapeHtml(friend.userId) + '" aria-label="' + (devices.isFavorite(friend) ? '取消收藏' : '收藏设备') + '" aria-pressed="' + devices.isFavorite(friend) + '" style="padding:8px;color:var(--accent-primary)"><i data-lucide="star" style="width:18px;height:18px;' + (devices.isFavorite(friend) ? 'fill:currentColor;' : '') + '"></i></button></div>';
+      html += '<div class="ll-device-row ll-side-row '+(state.activeChatId===friend.userId?'is-selected':'')+'"><div style="flex:1;min-width:0">' + self._buildFriendRowHtml(friend, state, {reopen:true}) + '</div><button data-favorite-id="' + window.Sanitize.escapeHtml(friend.userId) + '" aria-label="' + (devices.isFavorite(friend) ? '取消收藏' : '收藏设备') + '" aria-pressed="' + devices.isFavorite(friend) + '" style="padding:8px;color:var(--accent-primary)"><i data-lucide="star" style="width:18px;height:18px;' + (devices.isFavorite(friend) ? 'fill:currentColor;' : '') + '"></i></button></div>';
     });
     if (!rows.length && !(scope!=='favorites' && window.BrowserGroup?.count())) html += '<div style="padding:24px 16px;color:var(--text-muted);font-size:13px">' + (query ? window.I18n.t('s41') : scope === 'nearby' ? window.I18n.t('s44') : scope === 'favorites' ? window.I18n.t('s43') : window.I18n.t('s42')) + '</div>';
+    const rowKey=el=>el.querySelector('[data-favorite-id]').dataset.favoriteId;
+    const order=JSON.stringify(rows.map(peer=>peer.userId));
+    const previous=listContainer._deviceOrder;
+    const animate=previous&&previous.scope===scope&&previous.query===query&&previous.order!==order&&rows.length<=40&&LinkMotion.enabled();
+    const before=animate?LinkMotion.positions(listContainer.querySelectorAll('.ll-device-row'),rowKey):null;
+    listContainer._deviceOrder={scope,query,order};
     listContainer.innerHTML = html;
+    window.Favorites.sidebar(listContainer,query);
     lucide.createIcons({root:listContainer});
+    if(before){
+      const current=listContainer.querySelectorAll('.ll-device-row');
+      LinkMotion.settle(before,current,rowKey);
+      for(const row of current)if(!before.has(rowKey(row)))LinkMotion.play(row,[{opacity:0},{opacity:1}],155,'ease-out');
+    }
     listContainer.querySelectorAll('.ll-device-row').forEach((row,index)=>{
       const peer=rows[index],panel=window.LocalSendPanel;
       const fav=row.querySelector('[data-favorite-id]');

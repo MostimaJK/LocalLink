@@ -37,6 +37,8 @@
        components.css, because their markup is class-based in both UIs. -->
   <link id="redesign-css" rel="stylesheet" href="styles/redesign.css?v=20261012b">
   <link rel="stylesheet" href="styles/locallink.css">
+  <link rel="stylesheet" href="styles/favorites.css">
+  <link rel="stylesheet" href="styles/type.css">
   <link rel="stylesheet" href="styles/desktop-ui.css">
 
   <!-- ⚠ THE LOOK PREFERENCE IS APPLIED HERE, INLINE, BEFORE FIRST PAINT.
@@ -242,7 +244,7 @@
   <!-- Modals & Overlays -->
   <div id="modal-container"></div>
   <div id="image-viewer-modal"></div>
-  <div id="toast-container" popover="manual"></div>
+  <div id="toast-container" aria-live="polite"></div>
 
   <!-- App Scripts -->
   <script src="js/utils/storage.js"></script>
@@ -273,7 +275,12 @@
   <script src="js/browser-group.js"></script>
   <script src="js/browser-share-dialog.js"></script>
   <script src="js/preview-cache.js"></script>
+  <script src="js/interface-motion.js"></script>
+  <script src="js/conversation-browser.js"></script>
   <script src="js/localsend-panel.js"></script>
+  <script src="js/favorites-content.js"></script>
+  <script src="js/favorites-overview.js"></script>
+  <script src="js/favorites.js"></script>
   <script src="js/receipt-cards.js"></script>
   <script src="js/transfer-center.js"></script>
   <script src="js/identity.js"></script>

@@ -9,6 +9,8 @@ if not exist "node_modules\electron\dist\electron.exe" goto setup
 rem SQLite 13 ships Node-API prebuilds; it no longer requires build\Release.
 if not exist "node_modules\better-sqlite3\package.json" goto setup
 if not exist "node_modules\selfsigned\package.json" goto setup
+if not exist "node_modules\chinese-conv\package.json" goto setup
+if not exist "node_modules\markdown-it\dist\browser\markdown-it.esm.min.mjs" goto setup
 goto ready
 
 :setup
@@ -28,6 +30,13 @@ if errorlevel 1 goto failed
 rem Clear an inherited Electron Node-mode flag before starting the GUI.
 set "ELECTRON_RUN_AS_NODE="
 if /i "%~1"=="--check" goto check
+if /i "%~1"=="--favorites-preview" (
+  echo LocalLink 1.6.0 - My Favorites preview - separate local data
+  "node_modules\electron\dist\electron.exe" . "--user-data-dir=%LOCALAPPDATA%\LocalLink\Preview-1.6" --favorites-preview
+  if errorlevel 1 goto failed
+  popd
+  exit /b 0
+)
 echo Starting LocalLink. Closing the window exits by default. Background mode is optional in Settings.
 "node_modules\electron\dist\electron.exe" .
 if errorlevel 1 goto failed

@@ -784,6 +784,7 @@ window.ChatPanel = {
   },
 
   renderChat(state) {
+    if(state.activeChatId==='ll-saved'){window.Favorites.render(this.container);return;}
     if(state.activeChatId?.startsWith('web-room:')){window.BrowserGroup.render(this.container);return;}
     if(state.activeChatId?.startsWith('locallink-view:')){window.TransferCenter.render(this.container,state.activeChatId.split(':')[1]);return;}
     if (state.activeTab !== 'dms') {

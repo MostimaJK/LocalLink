@@ -1,9 +1,23 @@
 'use strict';
 
 // One indexed row per file. The JSON payload leaves older records forward-compatible.
+// Chat filters classify the message itself. A .txt attachment is still a file.
+function conversationKind(name,kind,text){
+ if(kind==='text'){
+  const value=(text||'').trim();
+  if(/^https?:\/\/\S+$/i.test(value))return 'link';
+  if(value.startsWith('```'))return 'code';
+  return 'text';
+ }
+ if(/\.(png|jpe?g|webp|gif|avif|bmp|tiff?|heic|heif|svg)$/i.test(name))return 'image';
+ if(/\.(mp4|m4v|mkv|mov|webm|avi|wmv|flv|3gp)$/i.test(name))return 'video';
+ if(/\.(mp3|m4a|flac|wav|aac|ogg|opus|wma|aiff)$/i.test(name))return 'audio';
+ return 'file';
+}
 class TransferStore {
  constructor(db) {
   this.db=db;
+  db.function('ll_conversation_kind',{deterministic:true},conversationKind);
   this.pending=new Map();
   this.pages=new Map();
   db.exec(`CREATE TABLE IF NOT EXISTS locallink_transfers (
@@ -92,11 +106,22 @@ class TransferStore {
    return {...counts,deleted};
   })();
  }
- list({peerId,batchId,query='',status,direction,from,to,kind,statuses,filesOnly,limit=200,offset=0,all=false}={}){
+ dailyCounts({peerId,from,to,query,chatKind}){
+  if(!peerId||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||to<=from||to-from>32*86400000)return [];
+  return this.list({peerId,from,to,query,chatKind,conversation:true},true);
+ }
+ list({peerId,batchId,query='',status,direction,from,to,kind,statuses,filesOnly,limit=200,offset=0,all=false,conversation=false,chatKind}={},daily=false){
   const where=[],params=[];
   if(peerId){where.push('peerId=?');params.push(peerId);}
   if(batchId){where.push("json_extract(payload,'$.batchId')=?");params.push(batchId);}
-  if(query){where.push("name LIKE ? ESCAPE '\\'");params.push('%'+String(query).replace(/[\\%_]/g,'\\$&')+'%');}
+  if(chatKind){where.push("ll_conversation_kind(name,json_extract(payload,'$.kind'),json_extract(payload,'$.text'))=?");params.push(chatKind);}
+  if(query){
+   const pattern='%'+String(query).replace(/[\\%_]/g,'\\$&')+'%';
+   if(conversation){
+    where.push("(name LIKE ? ESCAPE '\\' OR json_extract(payload,'$.text') LIKE ? ESCAPE '\\')");
+    params.push(pattern,pattern);
+   }else{where.push("name LIKE ? ESCAPE '\\'");params.push(pattern);}
+  }
   if(status){where.push('status=?');params.push(status);}
   if(Array.isArray(statuses)&&statuses.length){where.push('status IN ('+statuses.map(()=>'?').join(',')+')');params.push(...statuses);}
   if(filesOnly)where.push("(json_extract(payload,'$.path') IS NOT NULL OR json_extract(payload,'$.fileRemoved')=1)");
@@ -106,7 +131,9 @@ class TransferStore {
   if(kind==='image')where.push("(lower(name) GLOB '*.png' OR lower(name) GLOB '*.jpg' OR lower(name) GLOB '*.jpeg' OR lower(name) GLOB '*.webp' OR lower(name) GLOB '*.gif')");
   if(kind==='text')where.push("(lower(name) GLOB '*.txt')");
   if(kind==='archive')where.push("(lower(name) GLOB '*.zip' OR lower(name) GLOB '*.7z' OR lower(name) GLOB '*.rar')");
-  let sql='SELECT payload FROM locallink_transfers'+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY startedAt DESC,id DESC';
+  const source=' FROM locallink_transfers'+(where.length?' WHERE '+where.join(' AND '):'');
+  if(daily)return this.db.prepare("SELECT date(startedAt/1000.0,'unixepoch','localtime') AS day,count(*) AS n"+source+" GROUP BY day").all(...params);
+  let sql='SELECT payload'+source+' ORDER BY startedAt DESC,id DESC';
   if(!all){sql+=' LIMIT ? OFFSET ?';params.push(Math.max(1,Math.min(Number(limit)||200,1000)),Math.max(0,Number(offset)||0));}
   let stmt=this.pages.get(sql);
   if(!stmt){

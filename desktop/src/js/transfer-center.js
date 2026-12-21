@@ -52,7 +52,7 @@ window.TransferCenter={
    action('open','file',t('開啟','打开','Open'))+
    (image?action('preview','eye',t('預覽','预览','Preview')):'')+
    (image?action('copy-image','copy',t('複製圖片','复制图片','Copy image')):action('copy-path','link',t('複製路徑','复制路径','Copy path')))+
-   device+action('trash-file','trash-2',t('移到資源回收筒','移到回收站','Move to Recycle Bin'));
+   action('save-favorite','bookmark',window.Favorites.label())+device+action('trash-file','trash-2',t('移到資源回收筒','移到回收站','Move to Recycle Bin'));
  },
  rows(){
   const host=this.host,mode=this.mode;if(!host?.querySelector('.ll-center-rows')||window.store.getState().activeChatId!=='locallink-view:'+mode)return;
@@ -81,6 +81,7 @@ window.TransferCenter={
    const running=this.active.includes(r.status),retry=r.direction==='outgoing'&&['failed','cancelled'].includes(r.status),available=!!r.path;
    return `<article class="ll-center-card" data-record-id="${esc(r.id)}">${mode==='received'&&host.querySelector('#ll-multi')?.getAttribute('aria-pressed')==='true'&&available?'<input type="checkbox" data-clean="'+esc(r.id)+'" aria-label="'+esc(t('選取 ','选择 ','Select ')+r.name)+'" '+(selected.has(r.id)?'checked':'')+'>':''}<div class="ll-center-content"><div class="ll-center-description"><strong title="${esc(r.name)}">${esc(r.name)}</strong><p>${esc(name)} · ${esc(panel.statusLabel(r.status))} · ${new Date(r.startedAt||r.time).toLocaleString()}</p>${r.text?'<p class="selectable">'+esc(r.text)+'</p>':''}${running?'<progress max="'+Math.max(1,r.size||0)+'" value="'+Math.min(r.bytes||0,r.size||0)+'"></progress><p>'+panel.size(r.bytes||0)+' / '+panel.size(r.size)+(r.rate>0?' · '+panel.size(r.rate)+'/s · '+Math.ceil(Math.max(0,r.size-r.bytes)/r.rate)+' s':'')+'</p>':''}${r.error?'<p class="ll-center-error">'+esc(panel.errorLabel(r.error))+'</p>':''}${mode==='received'&&!available?'<p>'+t('檔案已清理','文件已清理','File cleaned up')+'</p>':''}</div><div class="ll-file-actions">${mode==='received'?this.receivedActions(r,t,esc):`<button data-device="${esc(r.peerId)}">${(r.peerId==='web:browser'?t('查看記錄','查看记录','View history'):t('查看裝置','查看设备','View device'))}</button>${r.status==='transferring'&&r.resumeId&&r.direction==='outgoing'?control('hold',t('暫停此批','暂停此批','Pause batch'),r.id):''}${running?'<button data-cancel="'+esc(r.id)+'">'+t('取消','取消','Cancel')+'</button>':''}${retry?'<button data-retry="'+esc(r.id)+'">'+t('重試','重试','Retry')+'</button>':''}${available&&!running?'<button data-open="'+esc(r.id)+'">'+t('開啟','打开','Open')+'</button><button data-folder="'+esc(r.id)+'">'+t('所在資料夾','所在文件夹','Show in folder')+'</button>':''}`}</div><img class="ll-center-preview" alt="${esc(r.name)}" hidden></div></article>`;
   }).join('')||'<div class="ll-center-empty">'+t('沒有符合的項目','没有匹配的项目','No matching items')+'</div>';list.scrollTop=scroll;
+  list.querySelectorAll('[data-save-favorite]').forEach(b=>b.onclick=()=>window.Favorites.transfer(rows.find(r=>r.id===b.dataset.saveFavorite)));
   const cancelPage=list.querySelector('[data-stop-page]');
   if(cancelPage)cancelPage.onclick=async()=>{
    if(!confirm(t('確定取消此頁的傳輸批次？','确定取消本页的传输批次？','Cancel transfer batches shown here?')))return;
@@ -110,7 +111,7 @@ window.TransferCenter={
    }catch(e){window.Toast.show('LocalLink',e.message,'error');}
    finally{b.disabled=false;}
   });
-  host.querySelectorAll('[data-preview]').forEach(e=>e.onclick=async()=>{const img=e.closest('article').querySelector('img');const src=await window.LocalSendPanel.previews.get(e.dataset.preview,()=>img.isConnected);if(src&&img.isConnected){img.src=src;img.hidden=!img.hidden;e.setAttribute('aria-expanded',String(!img.hidden));}else if(!src)host.querySelector('#ll-center-feedback').textContent=t('無法預覽此圖片','无法预览此图片','Preview unavailable');});
+  host.querySelectorAll('[data-preview]').forEach(e=>e.onclick=async()=>{const img=e.closest('article').querySelector('img');const src=await window.LocalSendPanel.previews.get(e.dataset.preview,()=>img.isConnected);if(src&&img.isConnected){img.src=src;img.hidden=!img.hidden;LinkMotion.transferPreview(img,e.dataset.preview);e.setAttribute('aria-expanded',String(!img.hidden));}else if(!src)host.querySelector('#ll-center-feedback').textContent=t('無法預覽此圖片','无法预览此图片','Preview unavailable');});
  }
 };
 const refreshTransferCenter=()=>{if(window.TransferCenter.timer)return;window.TransferCenter.timer=setTimeout(()=>{window.TransferCenter.timer=null;window.TransferCenter.badge();window.TransferCenter.rows();},200);};

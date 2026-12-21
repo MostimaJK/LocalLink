@@ -285,6 +285,7 @@ window.I18n = {
   window.dispatchEvent(new Event('locallink-language-change'));
   const state=window.store.getState();
   const peer=state.friends.find(p=>p.userId===state.activeChatId);
+  if(state.activeChatId==='ll-saved')window.Favorites.render(window.ChatPanel.container);
   if(peer?.userId.startsWith('localsend:'))window.LocalSendPanel.render(peer,window.ChatPanel.container);
   // Re-render only navigation and settings; preserve composer drafts and history.
   window.SidebarMiddle.render();
