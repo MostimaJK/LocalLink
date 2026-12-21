@@ -659,6 +659,12 @@ html[data-ll-motion=off] *,html[data-ll-motion=off] *::before,html[data-ll-motio
 .ll-image-preview,.ll-center-preview{cursor:zoom-in}
 .ll-photo-viewer.fv-dialog{width:fit-content;max-width:92vw;max-height:90vh;padding:14px}
 .ll-photo-viewer h3{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ll-photo-viewer>img{display:block;max-width:100%;max-height:calc(90vh - 84px);margin:8px auto 0;object-fit:contain}
-.ll-photo-viewer>img,.fv-detail>img{cursor:zoom-out}
+.ll-photo-stage{overflow:clip;touch-action:none;user-select:none;cursor:zoom-out;min-height:0}
+.ll-photo-stage img{display:block;transform-origin:center}
+.ll-photo-stage.zoomed{cursor:grab}
+.ll-photo-stage.zoomed:active{cursor:grabbing}
+.ll-photo-viewer .ll-photo-stage{margin-top:8px}
+.ll-photo-viewer .ll-photo-stage img{max-width:100%;max-height:calc(90vh - 84px);object-fit:contain}
+.ll-timeline .ll-image-preview{width:300px;height:200px}
+.ll-timeline .ll-image-preview:not([src]){visibility:hidden}
 .ll-file-state svg.ll-status-ring{width:17px;height:17px;color:var(--ll-key)}

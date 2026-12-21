@@ -565,7 +565,7 @@ window.LocalSendPanel = {
    const cancelLabel=t('取消本批次','取消本批次','Cancel batch');
    const retry=!incoming&&(failed||r.status==='cancelled');
    addFileCard(r.id,'<article class="ll-transfer '+(group?'ll-folder-entry ':'')+(incoming?'ll-incoming':'ll-outgoing')+'" data-transfer-id="'+esc(r.id)+'" data-status="'+esc(r.status)+'">'+
-    '<div class="ll-bubble'+(active?' ll-active-transfer':'')+'">'+(r.kind==='text'?'<p class="ll-text-content selectable">'+esc(r.text||'')+'</p>':((done&&r.path&&imageCard?'<img class="ll-image-preview" data-preview="'+esc(r.id)+'" alt="'+esc(r.name)+'" hidden>':'')+'<div class="ll-file-main"><span class="ll-file-icon">'+icon(fileIcon)+'</span><div class="ll-file-copy"><strong class="selectable">'+esc(group?r.name.slice(r.name.indexOf('/')+1):r.name)+'</strong>'+(!active?'<span>'+this.size(r.size)+'</span>':'')+'</div></div>'))+
+    '<div class="ll-bubble'+(active?' ll-active-transfer':'')+'">'+(r.kind==='text'?'<p class="ll-text-content selectable">'+esc(r.text||'')+'</p>':((done&&r.path&&imageCard?'<img class="ll-image-preview" data-preview="'+esc(r.id)+'" alt="'+esc(r.name)+'">':'')+'<div class="ll-file-main"><span class="ll-file-icon">'+icon(fileIcon)+'</span><div class="ll-file-copy"><strong class="selectable">'+esc(group?r.name.slice(r.name.indexOf('/')+1):r.name)+'</strong>'+(!active?'<span>'+this.size(r.size)+'</span>':'')+'</div></div>'))+
     (done||retry?'<div class="ll-message-footer">':'')+
     (active?'<button class="ll-icon-button ll-transfer-cancel" data-cancel="'+esc(r.id)+'" title="'+cancelLabel+'" aria-label="'+cancelLabel+'">'+icon('x')+'</button>'+
      '<div class="ll-active-transfer-details">'+status+(progress?'<span class="ll-progress-metrics">'+this.progressMetrics(r)+'</span>':r.size?'<span>'+this.size(r.size)+'</span>':'')+'</div>'+
@@ -763,8 +763,9 @@ window.LocalSendPanel = {
   const sendText=()=>{if(canSend&&!this.busy.has(peer.userId)&&message.value.trim())run('locallink-send-content',{peerId:peer.userId,text:message.value});};
   host.querySelector('#ll-send-text').onclick=sendText;
   message.onkeydown=event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();if(!event.repeat)submit.click();}};
-  host.onpaste=async event=>{
-   if(!canSend||this.busy.has(peer.userId))return;
+  // The host outlives this chat. Its replacement (e.g. Favorites) owns its own clipboard.
+  timeline.closest('.ll-conversation').onpaste=event=>{
+   if(event.defaultPrevented||!stillActive()||!canSend||this.busy.has(peer.userId))return;
    const files=[...(event.clipboardData?.files||[])];if(!files.length)return;
    event.preventDefault();
    const paths=files.map(file=>window.orbitAPI.getPathForFile(file)).filter(Boolean);
@@ -847,7 +848,10 @@ window.LocalSendPanel = {
   host.querySelectorAll('[data-preview]').forEach(async img=>{
    const id=img.dataset.preview;
    LinkMotion.transferPreview(img,id);
-   const src=await this.previews.get(id,()=>img.isConnected);if(src&&img.isConnected){const follow=timeline.scrollHeight-timeline.clientHeight-timeline.scrollTop<60;const before=timeline.scrollTop;img.onload=()=>{if(follow&&Math.abs(timeline.scrollTop-before)<2)timeline.scrollTop=timeline.scrollHeight;};img.src=src;img.hidden=false;}
+   if(img.hasAttribute('src'))return;
+   const src=await this.previews.get(id,()=>img.isConnected);
+   if(!img.isConnected)return;
+   if(src)img.src=src;else img.hidden=true;
   });
 
   browser.bind({panel:this,host,peer,records,timeline,filter,offset,limit,locale,folderKey});

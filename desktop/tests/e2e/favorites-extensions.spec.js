@@ -116,3 +116,106 @@ test('overview floats above the feed and links all five views back to real favor
    await expect(stats).toBeHidden();
  }finally{await app.close()}
 });
+
+test('image paste after switching from an online peer stays local and both copy buttons use the original',async()=>{
+ const {app,page}=await launchApp(tmpUserDataDir('paste-owner'),[],{keepBootState:true});
+ try{
+  const peer='localsend:paste-owner';
+  await page.evaluate(userId=>{
+   const p={userId,username:'Office',status:'online',manualEndpoint:true};
+   LocalLinkDevices.observe(p);store.addOrUpdatePeer(p);store.setState({activeChatId:userId});
+   LocalSendPanel.render(p,ChatPanel.container);
+  },peer);
+  await page.fill('#ll-message-input','Private draft');
+  await page.locator('.fv-entry').click();
+  const png=await require('sharp')({create:{width:640,height:350,channels:3,background:'#3684bb'}}).png().toBuffer();
+  await app.evaluate(({clipboard})=>{
+    global.copySizes=[];
+    clipboard.write=async items=>{
+      const data=await (await items[0].getType('image/png')).arrayBuffer();
+      global.copySizes.push(new DataView(data).getUint32(16));
+    };
+  });
+  await page.locator('#fv-draft').evaluate((input,bytes)=>{
+   const data=new DataTransfer();data.items.add(new File([new Uint8Array(bytes)],'local.png',{type:'image/png'}));
+   input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+  },[...png]);
+  await expect(page.locator('.fv-attachment')).toHaveCount(1);
+  expect(await page.evaluate(id=>[store.getState().activeChatId,LocalSendPanel.droppedFiles.get(id)?.length||0,LocalSendPanel.drafts.get(id)],peer)).toEqual(['ll-saved',0,'Private draft']);
+  await page.locator('#fv-draft').press('Enter');
+  await page.locator('.fv-quick-copy').click();
+  await expect.poll(()=>app.evaluate(()=>global.copySizes)).toEqual([640]);
+  await page.locator('.fv-bubble img').click();
+  await page.locator('.fv-dialog [data-do=copy-image]').click();
+  await expect.poll(()=>app.evaluate(()=>global.copySizes)).toEqual([640,640]);
+  await expect(page.locator('.fv-dialog[open]')).toBeVisible();
+ }finally{await app.close()}
+});
+
+test('compact notes share a line with time, longer notes expand in place, very long notes open the reader',async()=>{
+ const {app,page,call}=await setup();
+ try{
+  const short='備忘事項',medium='中文測試內容'.repeat(170)+'結尾',long='很長的筆記'.repeat(500);
+  await app.evaluate(({clipboard})=>{clipboard.writeText=async text=>{global.copied=text}});
+  for(const body of [short,medium,long])await call('add',{body});
+  const rows=page.locator('.fv-feed article');await expect(rows).toHaveCount(3);
+  const first=rows.first(),middle=rows.nth(1);
+  expect(await first.evaluate(row=>{
+    const rect=s=>row.querySelector(s).getBoundingClientRect();
+    return rect('time').top<rect('.fv-plain').bottom&&rect('time').left>rect('.fv-plain').right;
+  })).toBe(true);
+  await first.locator('.fv-quick-copy').click();
+  await expect.poll(()=>app.evaluate(()=>global.copied)).toBe(short);
+  const toggle=middle.locator('[data-do=read-more]');
+  await toggle.click();
+  await expect(middle.locator('.fv-text .fv-plain')).toHaveText(medium);
+  await expect(middle.locator('.fv-text time')).toBeVisible();
+  await expect(middle.locator('.fv-bubble > time')).toBeHidden();
+  await expect(page.locator('.fv-dialog[open]')).toHaveCount(0);
+  await toggle.click();
+  await expect(middle.locator('.fv-text')).toHaveClass(/clipped/);
+  await expect(middle.locator('.fv-bubble > time')).toBeVisible();
+  await expect(middle.locator('.fv-text time')).toBeHidden();
+  await rows.last().locator('[data-do=read-more]').click();
+  await expect(page.locator('.fv-detail .fv-plain')).toHaveText(long);
+  await expect(page.locator('.fv-dialog [data-do=raw]')).toHaveCount(0);
+ }finally{await app.close()}
+});
+
+test('save follows new notes and decoded photos, zoom and drag keep the viewer open',async()=>{
+ const {app,page,call}=await setup();
+ try{
+  for(let i=0;i<17;i++)await call('add',{body:'Note '+i});
+  const feed=page.locator('.fv-feed'),input=page.locator('#fv-draft');
+  await expect(feed.locator('article')).toHaveCount(17);
+  const bottom=()=>feed.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop);
+  await feed.evaluate(el=>el.scrollTop=0);
+  expect(await bottom()).toBeGreaterThan(100);
+  await input.fill('New note');await input.press('Enter');
+  await expect(feed.locator('article')).toHaveCount(18);
+  await expect.poll(bottom).toBeLessThan(3);
+  await feed.evaluate(el=>el.scrollTop=0);
+  const png=await require('sharp')({create:{width:1000,height:1300,channels:3,background:'#3684bb'}}).png().toBuffer();
+  await input.evaluate((el,bytes)=>{
+   const data=new DataTransfer();data.items.add(new File([new Uint8Array(bytes)],'portrait.png',{type:'image/png'}));
+   el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+  },[...png]);
+  await input.press('Enter');
+  const thumb=feed.locator('img[data-image]');
+  await expect.poll(()=>thumb.evaluate(img=>img.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(bottom).toBeLessThan(3);
+  await thumb.click();
+  const stage=page.locator('.ll-photo-stage');
+  await expect.poll(()=>stage.locator('img').evaluate(img=>img.naturalWidth)).toBe(1000);
+  await stage.evaluate(el=>Promise.all(el.closest('dialog').getAnimations().map(a=>a.finished)));
+  const box=await stage.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  await page.mouse.move(x,y);await page.mouse.wheel(0,-580);
+  await expect(stage).toHaveClass(/zoomed/);
+  const pan=()=>stage.locator('img').evaluate(img=>new DOMMatrix(getComputedStyle(img).transform).e);
+  const before=await pan();
+  await page.mouse.down();await page.mouse.move(x+60,y+25,{steps:4});await page.mouse.up();
+  expect(await pan()).toBeGreaterThan(before+30);
+  await page.mouse.wheel(0,1000);await expect(stage).not.toHaveClass(/zoomed/);
+  await page.keyboard.press('Escape');await expect(stage).toHaveCount(0);
+ }finally{await app.close()}
+});

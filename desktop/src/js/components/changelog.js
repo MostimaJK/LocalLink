@@ -14,7 +14,12 @@ window.Changelog = {
         '<button id="changelog-close" style="background:transparent;border:none;cursor:pointer;color:var(--text-secondary);padding:4px;"><i data-lucide="x" style="width:20px;height:20px;"></i></button>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:20px;">' +
-        versionBlock('1.6.0', 'Latest', [
+        versionBlock('1.6.1', 'Latest', [
+          ['Conversations', ['Click empty chat space to type or paste. Switching devices now keeps image previews stable.']],
+          ['My Favorites', ['Pasted images stay in Favorites. New entries scroll into view. Copy text and pictures directly from the list.']],
+          ['Image viewer', ['Scroll to zoom, drag to pan and double-click to reset.']]
+        ]) +
+        versionBlock('1.6.0', '', [
           ['My Favorites', ['Save text and attachments locally. Search by date, tag or keyword, export backups and forward selected items.']]
         ]) +
         versionBlock('1.5.0', '', [

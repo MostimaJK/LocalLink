@@ -1984,7 +1984,7 @@ app.whenReady().then(async () => {
     const request=++lastClipboardRequest;
     let png;
     try{
-      if(!row?.path||!['received','delivered'].includes(row.status)||!/[.](png|jpe?g|webp|gif)$/i.test(row.name))throw Error();
+      if(!row?.path||!['received','delivered'].includes(row.status)||!/[.](png|jpe?g|webp|gif|avif|tiff?|bmp)$/i.test(row.name))throw Error();
       png=await decodeChatImage(row.path,{limitInputPixels:50000000}).rotate().toColourspace('srgb').png({compressionLevel:1}).toBuffer();
     }catch{return {ok:false,error:llText('無法讀取原圖','无法读取原图','Could not read the original image')};}
     if(request!==lastClipboardRequest)return {superseded:true};

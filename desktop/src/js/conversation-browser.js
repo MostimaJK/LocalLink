@@ -22,7 +22,23 @@ window.ConversationBrowser=(()=>{
    }
    return html;
  }
+ // Reused timelines keep their DOM node while the composer can be replaced.
+ function bindComposerFocus(feed,composer){
+   let start;
+   feed.onpointerdown=e=>{start={target:e.target,x:e.clientX,y:e.clientY}};
+   feed.onclick=e=>{
+     if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+     const target=e.target;
+     if(target!==feed&&!target.matches('.ll-transfer,.fv-feed>article:not(.fv-tile),.ll-date')&&
+        !target.closest('.fv-empty,.ll-conversation-empty'))return;
+     if(!start||start.target!==target||Math.hypot(start.x-e.clientX,start.y-e.clientY)>5)return;
+     start=null;
+     const input=composer();
+     if(input&&!input.disabled&&input.getClientRects().length)input.focus({preventScroll:true});
+   };
+ }
  function bind({panel,host,peer,records,timeline,filter,offset,limit,locale,folderKey}){
+   bindComposerFocus(timeline,()=>host.querySelector('#ll-message-input'));
    const id=peer.userId,icon=k=>panel.conversationIcon(k),esc=window.Sanitize.escapeHtml;
    const state=panel.browsers.get(id),find=host.querySelector('#ll-find'),date=host.querySelector('#ll-date-find');
    const popup=host.querySelector('.ll-browse-popup'),field=popup.querySelector('#ll-search-files');
@@ -152,5 +168,5 @@ window.ConversationBrowser=(()=>{
    field.oncompositionend=()=>queueMicrotask(()=>{if(field.isConnected&&field.value!==filter.query)field.oninput({})});
    paint();
  }
- return {kinds,cells,dayKey,bounds,bind};
+ return {kinds,cells,dayKey,bounds,bind,bindComposerFocus};
 })();

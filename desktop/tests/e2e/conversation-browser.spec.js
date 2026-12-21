@@ -82,3 +82,62 @@ test('device browsing filters the entire peer history and keeps the composer cle
   expect(errors).toEqual([]);
  }finally{await app.close()}
 });
+
+test('switching peers reserves image space before the preview arrives',async()=>{
+ const {app,page}=await launchApp(tmpUserDataDir('stable-chat'),[],{keepBootState:true});
+ try{
+  const png=await page.locator('.fv-entry').screenshot();
+  const before=await page.evaluate(()=>{
+   const peers=['Studio','Office'].map(username=>({userId:'localsend:'+username,username,status:'online'}));
+   for(const p of peers){LocalLinkDevices.observe(p);store.addOrUpdatePeer(p)}
+   orbitAPI.dbSetSetting('locallink.transfers',Array.from({length:12},(_,i)=>({
+    id:'item'+i,peerId:peers[1].userId,name:i===10?'preview.png':'notes.md',path:'fixture',size:100,status:'received',direction:'incoming',startedAt:Date.now()+i
+   })));
+   LocalSendPanel.previews.get=()=>new Promise(resolve=>{window.resolvePreview=resolve});
+   for(const peer of peers)store.setState({activeChatId:peer.userId});
+   const feed=document.querySelector('.ll-timeline');
+   window.positions=()=>[feed.scrollHeight,feed.scrollTop,feed.querySelector('[data-transfer-id=item10]').getBoundingClientRect().top];
+   return positions();
+  });
+  await page.evaluate(src=>resolvePreview(src),'data:image/png;base64,'+png.toString('base64'));
+  await page.locator('.ll-image-preview').evaluate(img=>img.decode());
+  expect(await page.evaluate(()=>positions())).toEqual(before);
+ }finally{await app.close()}
+});
+
+test('clicking chat whitespace focuses only the current composer without jumping or stealing selections',async()=>{
+ const {app,page}=await launchApp(tmpUserDataDir('composer-focus'),[],{keepBootState:true});
+ try{
+  await page.locator('.fv-entry').click();
+  await page.locator('.fv-empty h3').click();
+  const draft=page.locator('#fv-draft');
+  await expect(draft).toBeFocused();
+  await page.keyboard.insertText('Note for later');
+  await page.keyboard.press('Enter');
+  await page.locator('.fv-text').click();
+  await expect(draft).not.toBeFocused();
+  await page.locator('.fv-feed article').click({position:{x:500,y:8}});
+  await expect(draft).toBeFocused();
+  await page.keyboard.insertText('Keep this draft');
+  await page.evaluate(()=>{
+   const peer={userId:'localsend:focus',username:'Studio',status:'online',manualEndpoint:true};
+   LocalLinkDevices.observe(peer);store.addOrUpdatePeer(peer);
+   orbitAPI.dbSetSetting('locallink.transfers',Array.from({length:18},(_,i)=>({
+     id:'note'+i,peerId:peer.userId,kind:'text',text:'Message '+i,name:'Message',status:'received',direction:'incoming',startedAt:Date.now()+i
+   })));
+   store.setState({activeChatId:peer.userId});
+  });
+  const feed=page.locator('.ll-timeline'),message=page.locator('#ll-message-input');
+  await feed.evaluate(el=>el.scrollTop=0);
+  await feed.locator('.ll-text-content').first().dblclick();
+  await expect(message).not.toBeFocused();
+  await feed.click({position:{x:5,y:20}});
+  await expect(message).toBeFocused();
+  await page.keyboard.insertText('Device draft');
+  await expect(message).toHaveValue('Device draft');
+  expect(await feed.evaluate(el=>el.scrollTop)).toBe(0);
+  await page.locator('.fv-entry').click();
+  await page.locator('.fv-feed').click({position:{x:4,y:4}});
+  await expect(draft).toBeFocused();await expect(draft).toHaveValue('Keep this draft');
+ }finally{await app.close()}
+});

@@ -20,6 +20,11 @@ window.FavoriteContent=(()=>{
       };
     });
   }
+  // A numbered note should keep its spacing and numbering. Offer source view
+  // only when there is actual Markdown formatting worth switching off.
+  function formatted(body){
+    return /^(?: {0,3}(?:#{1,6}\s|>|[-+*]\s|~~~|\x60\x60\x60)|\|? *:?-{1,}:? *\|)|\*\*[^*]+\*\*|__.+?__|~~.+?~~|\x60[^\n\x60]+\x60|\[[^\]]*\]\([^)]+\)|(?:^|\s)[*_][^\s*_][^\n*_]*[*_](?=\s|$)/m.test(body);
+  }
   function markdown(body){
     if(!reader||body.length>300000)return '<div class="fv-plain">'+window.Sanitize.escapeHtml(body)+'</div>';
     return reader.render(body);
@@ -82,5 +87,5 @@ window.FavoriteContent=(()=>{
   function snippet(s){
     return s.replace(/\*\*|~~|\x60/g,'').replace(/^#{1,6}\s+/gm,'').replace(/\s+/g,' ');
   }
-  return {init,markdown,codeButtons,highlight,snippet};
+  return {init,formatted,markdown,codeButtons,highlight,snippet};
 })();

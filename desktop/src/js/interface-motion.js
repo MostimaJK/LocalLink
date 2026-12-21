@@ -107,7 +107,51 @@ window.LinkMotion=(()=>{
    }
  },true);
  // Use the live thumbnail on close: the grid can reflow while the viewer is open.
+ function zoomPhoto(dialog,image){
+   const viewport=document.createElement('div');
+   viewport.className='ll-photo-stage';
+   image.before(viewport);viewport.append(image);image.draggable=false;
+   let scale=1,x=0,y=0,drag=null;
+   function draw(){
+     const w=viewport.clientWidth,h=viewport.clientHeight;
+     if(!w||!h||!image.naturalWidth)return;
+     const fit=Math.min(w/image.naturalWidth,h/image.naturalHeight);
+     const clamp=(value,limit)=>Math.max(-limit,Math.min(limit,value));
+     x=clamp(x,Math.max(0,(image.naturalWidth*fit*scale-w)/2));
+     y=clamp(y,Math.max(0,(image.naturalHeight*fit*scale-h)/2));
+     image.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
+     viewport.classList.toggle('zoomed',scale>1);
+   }
+   function zoom(next,px,py){
+     const bounds=viewport.getBoundingClientRect();
+     const factor=next/scale;
+     x=x*factor+(px-bounds.left-bounds.width/2)*(1-factor);
+     y=y*factor+(py-bounds.top-bounds.height/2)*(1-factor);
+     scale=next;draw();
+   }
+   viewport.addEventListener('wheel',e=>{
+     e.preventDefault();
+     const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?viewport.clientHeight:1);
+     zoom(Math.max(1,Math.min(8,scale*Math.exp(-delta*.0018))),e.clientX,e.clientY);
+   },{passive:false});
+   viewport.onpointerdown=e=>{
+     if(scale<=1||e.button!==0||drag)return;
+     drag={id:e.pointerId,x:e.clientX-x,y:e.clientY-y};
+     viewport.setPointerCapture(e.pointerId);
+   };
+   viewport.onpointermove=e=>{
+     if(drag?.id!==e.pointerId)return;
+     x=e.clientX-drag.x;y=e.clientY-drag.y;draw();
+   };
+   viewport.onlostpointercapture=()=>{drag=null};
+   viewport.onclick=e=>{if(scale>1)e.stopPropagation()};
+   viewport.ondblclick=()=>{scale=1;x=y=0;draw()};
+   image.addEventListener('load',draw);
+   const resize=new ResizeObserver(draw);resize.observe(viewport);
+   dialog.addEventListener('close',()=>resize.disconnect(),{once:true});
+ }
  function photo(dialog,image,source){
+   zoomPhoto(dialog,image);
    let closing=false;
    function frames(){
      const thumb=source();
@@ -144,6 +188,21 @@ window.LinkMotion=(()=>{
      if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)close();
    };
  }
+ function bindCopy(button,write){
+   const {text:t}=window.LocalSendPanel;
+   const title=button.title,markup=button.innerHTML;
+   let timer;
+   button.onclick=async()=>{
+     clearTimeout(timer);
+     button.disabled=true;
+     let ok=false;
+     try{ok=await write()}catch{}
+     button.disabled=false;
+     button.title=ok?t('已複製','已复制','Copied'):t('複製失敗','复制失败','Copy failed');
+     button.innerHTML=window.LocalSendPanel.conversationIcon(ok?'check':'circle-alert');
+     timer=setTimeout(()=>{button.innerHTML=markup;button.title=title},1600);
+   };
+ }
  function transferPreview(thumb,id){
    thumb.tabIndex=0;thumb.draggable=false;
    thumb.setAttribute('role','button');
@@ -159,7 +218,14 @@ window.LinkMotion=(()=>{
      dialog.style.width='min(92vw, '+Math.max(260,Math.min(1600,(innerHeight*.90-84)*ratio)+30)+'px)';
      dialog.innerHTML='<div class="fv-row"><h3></h3><button data-do="close">'+window.LocalSendPanel.conversationIcon('x')+'</button></div><img>';
      dialog.querySelector('h3').textContent=name;
-     dialog.querySelector('button').ariaLabel=t('關閉','关闭','Close');
+     const closeButton=dialog.querySelector('[data-do=close]');
+     closeButton.ariaLabel=t('關閉','关闭','Close');
+     const copy=document.createElement('button');
+     copy.dataset.do='copy-image';
+     copy.ariaLabel=copy.title=t('複製圖片','复制图片','Copy image');
+     copy.innerHTML=window.LocalSendPanel.conversationIcon('copy');
+     bindCopy(copy,async()=>(await window.orbitAPI.invoke('locallink-copy-image',id)).ok);
+     closeButton.before(copy);
      const image=dialog.querySelector('img');image.alt=name;image.src=thumb.src;
      image.style.width='100%';image.style.aspectRatio=String(ratio);
      dialog.onclose=()=>dialog.remove();
@@ -187,5 +253,5 @@ window.LinkMotion=(()=>{
    play(arc,[{strokeDashoffset:value,color:'var(--ll-key)'},{strokeDashoffset:'0',color:'var(--accent-success)'}],170,'ease-out');
    play(check,[{strokeDashoffset:'1'},{strokeDashoffset:'1',offset:.4},{strokeDashoffset:'0'}],330,'ease-out');
  }
- return {apply,play,popup,leave,positions,settle,arrival,chart,enabled,photo,transferPreview,statusRing,fraction,finish};
+ return {apply,play,popup,leave,positions,settle,arrival,chart,enabled,photo,bindCopy,transferPreview,statusRing,fraction,finish};
 })();
