@@ -1,5 +1,9 @@
 # LocalLink Changelog
 
+## v1.6.1 — Conversations and image previews
+
+Fixed paste targeting and scrolling in My Favorites. Click empty conversation space to focus the composer, copy items from the list and zoom or pan images. See [release notes](docs/RELEASE-NOTES-1.6.1.md).
+
 ## v1.6.0 — My Favorites
 
 Save and search local copies, browse by date or type, and forward items to other devices. Includes backup and migration, Windows OCR, agent permissions and a unified attachment composer. See [release notes](docs/RELEASE-NOTES-1.6.0.md).

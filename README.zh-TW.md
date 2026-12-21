@@ -6,7 +6,7 @@
 
 [手機端預覽](mobile/locallink/README.md) · 使用手機瀏覽器掃描電腦上的 QR 碼即可配對，不必安裝 App。
 
-已發行版本 · **[LocalLink 1.6.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.6.0.md)
+已發行版本 · **[LocalLink 1.6.1](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.1)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.6.1.md)
 
 ![我的收藏與分類統計](docs/screenshots/favorites-160-zh-Hant.png)
 
@@ -14,14 +14,20 @@
 
 | 平台 | 下載 | 大小 |
 | --- | --- | ---: |
-| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-Setup-1.6.0.exe) | 110.1 MiB |
-| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-Portable.exe) | 109.9 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-arm64.dmg) | 126.2 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-x64.dmg) | 132.7 MiB |
+| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-Setup-1.6.1.exe) | 110.2 MiB |
+| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-Portable.exe) | 109.9 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-arm64.dmg) | 126.2 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-x64.dmg) | 132.7 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
 
-## 1.6.0 更新重點
+## 1.6.1 更新重點
+
+- 點一下對話或「我的收藏」的空白處，即可輸入或貼上內容。修正從裝置切回收藏後，貼上截圖會跳回裝置對話的問題。
+- 儲存後自動捲到最新收藏。可直接複製文字或圖片，在列表中展開筆記，較長的文章則另開閱讀視窗。
+- 預覽圖片時，將游標移到想看的細節，滾動滾輪縮放，拖曳移動，按兩下還原。切換對話時也減少了縮圖閃爍。
+
+### 我的收藏
 
 - **我的收藏**。在對話中按右鍵儲存副本，或直接貼上文字、截圖和檔案。可依日期、類型或標籤查找，並將多筆收藏轉發至其他裝置。
 - **搜尋與統計**。按 Ctrl+F 搜尋收藏，透過日曆跳至指定日期。統計面板可查看儲存空間、內容分布與整理建議。Windows 可選用系統 OCR 辨識圖片文字。

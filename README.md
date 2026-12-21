@@ -6,7 +6,7 @@ Share files, folders and text between Windows and Mac computers on the same loca
 
 [Mobile preview](mobile/locallink/README.md) · Scan the desktop QR code to pair a mobile browser without installing an app.
 
-Latest published build · **[LocalLink 1.6.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.6.0.md)
+Latest published build · **[LocalLink 1.6.1](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.1)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.6.1.md)
 
 ![My Favorites with the content overview open](docs/screenshots/favorites-160-en.png)
 
@@ -14,14 +14,20 @@ Latest published build · **[LocalLink 1.6.0](https://github.com/MostimaJK/Local
 
 | Platform | Download | Size |
 | --- | --- | ---: |
-| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-Setup-1.6.0.exe) | 110.1 MiB |
-| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-Portable.exe) | 109.9 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-arm64.dmg) | 126.2 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-x64.dmg) | 132.7 MiB |
+| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-Setup-1.6.1.exe) | 110.2 MiB |
+| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-Portable.exe) | 109.9 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-arm64.dmg) | 126.2 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-x64.dmg) | 132.7 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
-## What's new in 1.6.0
+## What's new in 1.6.1
+
+- Click empty space in a conversation or My Favorites to type or paste. Pasting a screenshot in Favorites now keeps it there, even after switching devices.
+- Newly saved favorites scroll into view. Copy text or images from the list, expand notes inline and open longer entries in a separate reader.
+- In image previews, scroll over a detail to zoom, drag to pan and double-click to reset. Switching conversations also reduces thumbnail flicker.
+
+### My Favorites
 
 - **My Favorites.** Right-click a message to save a local copy, or paste notes, screenshots and files into the composer. Forward selected items to other devices in one batch.
 - **Search and insights.** Press Ctrl+F to search favorites, jump to a date or filter by type and tag. Explore storage use and activity in the overview. Windows users can enable local OCR for images.
