@@ -6,29 +6,36 @@
 
 [手機端預覽](mobile/locallink/README.md) · 使用手機瀏覽器掃描電腦上的 QR 碼即可配對，不必安裝 App。
 
-已發行版本 · **[LocalLink 1.5.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.5.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.5.0.md)
+已發行版本 · **[LocalLink 1.6.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.6.0.md)
 
-![LocalLink 1.2.5 深色模式中的檔案收發記錄](docs/screenshots/desktop-125-zh-Hant.png)
+![我的收藏與分類統計](docs/screenshots/favorites-160-zh-Hant.png)
 
 ## 下載
 
 | 平台 | 下載 | 大小 |
 | --- | --- | ---: |
-| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) | 109.5 MiB |
-| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) | 109.3 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) | 125.4 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) | 131.9 MiB |
+| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-Setup-1.6.0.exe) | 110.1 MiB |
+| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-Portable.exe) | 109.9 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-arm64.dmg) | 126.2 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-x64.dmg) | 132.7 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
 
-## 1.5.0 更新重點
+## 1.6.0 更新重點
 
-- **共享資料夾**。兩台電腦都安裝 1.5.0 後，在已配對的裝置上按右鍵，選擇「設定共享資料夾」。可輸入路徑或選擇本機資料夾，對方接受邀請時自行選擇位置。
+- **我的收藏**。在對話中按右鍵儲存副本，或直接貼上文字、截圖和檔案。可依日期、類型或標籤查找，並將多筆收藏轉發至其他裝置。
+- **搜尋與統計**。按 Ctrl+F 搜尋收藏，透過日曆跳至指定日期。統計面板可查看儲存空間、內容分布與整理建議。Windows 可選用系統 OCR 辨識圖片文字。
+- **備份與遷移**。收藏保存在本機，可自訂位置及備份排程。BAT 預覽版使用獨立資料夾，請先完整備份，再於正式版中選擇「合併匯入」。
+- **Agent 權限**。新安裝預設啟用 MCP 及收藏搜尋、正文讀取、新增文字與標籤建議。外部用戶端可能將內容傳送至其服務，連接前請檢查收藏設定。
+
+### 共享資料夾與通知
+
+- **共享資料夾**。兩台電腦都安裝最新版後，在已配對的裝置上按右鍵，選擇「設定共享資料夾」。可輸入路徑或選擇本機資料夾，對方接受邀請時自行選擇位置。
 - **雙向同步**。首次同步前可用列表或樹狀檢視核對檔案大小、修改時間和方向。支援背景執行及一次同步多個項目。
 - **同步信任**。雙方可分別授權單一資料夾，或點擊盾牌信任現有及日後確認關聯的資料夾。只對可信裝置開啟。獨立的唯讀共享可透過 [CLI 或 MCP](docs/preview-1.4.0.md#跨设备取文件) 存取。
 - **通知中心**。查看未讀通知、待處理邀請、檔案衝突與傳輸結果。改善繁體中文、簡體中文和英文介面。
 
-定時檢查只比對差異。同步時略過衝突與刪除，覆寫前的備份暫不自動清理。重要檔案請另外備份。若已安裝 1.5.0 測試版，請手動下載安裝正式版。
+定時檢查只比對差異。同步時略過衝突與刪除，覆寫前的備份暫不自動清理。重要檔案請另外備份。
 
 ### 傳輸功能
 

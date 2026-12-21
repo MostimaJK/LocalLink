@@ -6,29 +6,36 @@ Share files, folders and text between Windows and Mac computers on the same loca
 
 [Mobile preview](mobile/locallink/README.md) · Scan the desktop QR code to pair a mobile browser without installing an app.
 
-Latest published build · **[LocalLink 1.5.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.5.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.5.0.md)
+Latest published build · **[LocalLink 1.6.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.6.0.md)
 
-![Sent and received files in LocalLink 1.2.5](docs/screenshots/desktop-125-en.png)
+![My Favorites with the content overview open](docs/screenshots/favorites-160-en.png)
 
 ## Download
 
 | Platform | Download | Size |
 | --- | --- | ---: |
-| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-Setup-1.5.0.exe) | 109.5 MiB |
-| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-Portable.exe) | 109.3 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-arm64.dmg) | 125.4 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/LocalLink-1.5.0-x64.dmg) | 131.9 MiB |
+| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-Setup-1.6.0.exe) | 110.1 MiB |
+| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-Portable.exe) | 109.9 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-arm64.dmg) | 126.2 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/LocalLink-1.6.0-x64.dmg) | 132.7 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.5.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
-## What's new in 1.5.0
+## What's new in 1.6.0
 
-- **Shared folders.** Install 1.5.0 on both computers. Right-click a paired device, choose **Set up shared folders**, then type or select a local path. The other computer chooses its folder when accepting.
+- **My Favorites.** Right-click a message to save a local copy, or paste notes, screenshots and files into the composer. Forward selected items to other devices in one batch.
+- **Search and insights.** Press Ctrl+F to search favorites, jump to a date or filter by type and tag. Explore storage use and activity in the overview. Windows users can enable local OCR for images.
+- **Backup and migration.** Choose a library location and an optional backup schedule. The BAT preview uses a separate profile. Create a full backup there and use merge import in the release build.
+- **Agent permissions.** New installations enable MCP and let connected agents search favorites, read text, add notes and suggest tags by default. Review Favorites preferences before connecting a client that may send data to an external service.
+
+### Shared folders and notifications
+
+- **Shared folders.** Install the latest version on both computers. Right-click a paired device, choose **Set up shared folders**, then type or select a local path. The other computer chooses its folder when accepting.
 - **Two-way sync.** Compare sizes, modification times and directions in list or tree view before your first sync. Run manual sync in the background across one or more projects.
 - **Sync trust.** Approve folders individually or use the shield on each computer to authorize existing and future linked folders. Only enable this for trusted peers. Independent read-only shares are available through [CLI or MCP](docs/preview-1.4.0.md#跨设备取文件).
 - **Notifications.** Review unread events, invitations, conflicts and transfer results. Improved English, Traditional Chinese and Simplified Chinese interfaces.
 
-Scheduled checks compare files only. Sync skips conflicts and deletions. Backups made before replacements are not automatically pruned. Keep separate backups of important files. If you installed a 1.5.0 test build, download the official installer manually.
+Scheduled checks compare files only. Sync skips conflicts and deletions. Backups made before replacements are not automatically pruned. Keep separate backups of important files.
 
 ### Transfer features
 

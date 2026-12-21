@@ -1,5 +1,13 @@
 # LocalLink Changelog
 
+## v1.6.0 — My Favorites
+
+Save and search local copies, browse by date or type, and forward items to other devices. Includes backup and migration, Windows OCR, agent permissions and a unified attachment composer. See [release notes](docs/RELEASE-NOTES-1.6.0.md).
+
+## v1.5.0 — Shared folders
+
+Pair folders, compare changes and manage sync trust. See [release notes](docs/RELEASE-NOTES-1.5.0.md).
+
 ## v1.3.0 — Cross-device transfers
 
 Queue files for offline devices, resume interrupted uploads and reorder favorite devices. The transfer center adds batch controls. File actions include forwarding, checksums and expiring download links. Mobile browsers gain an updated QR pairing and sharing interface. See [release notes](docs/RELEASE-NOTES-1.3.0.md).
