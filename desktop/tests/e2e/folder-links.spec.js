@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {LocalSend}=require('../../src/js/network/localsend');
 const {create}=require('../../lib/folder-links.cjs');
 test('pair directories and compare over HTTPS',async()=>{
- const dir=tmpUserDataDir('link'),mine=path.join(dir,'Studio'),other=path.join(dir,'Notes');
+ const dir=await fs.promises.realpath(tmpUserDataDir('link')),mine=path.join(dir,'Studio'),other=path.join(dir,'Notes');
  for(const root of [mine,other]){
   fs.mkdirSync(path.join(root,'docs'),{recursive:true});
   fs.writeFileSync(path.join(root,'docs','index.md'),root);
@@ -19,7 +19,7 @@ test('pair directories and compare over HTTPS',async()=>{
  const service=create(db,(_,msg)=>peer.request(client,'ll-workspace',{...msg,action:'folder-link'}),()=>{},path.join(dir,'backup'));
  const peer=new LocalSend({dataDir:dir,receiveDir:other,port:0,alias:()=>'Studio Desktop',discovery:false,workspace:async(p,m)=>{if(m.op==='read')await new Promise(r=>setTimeout(r,240));return service.remote(p,m)}});
  await peer.start();
- const {app,page}=await launchApp(tmpUserDataDir('link-ui'),[],{keepBootState:true});
+ const {app,page}=await launchApp(await fs.promises.realpath(tmpUserDataDir('link-ui')),[],{keepBootState:true});
  try{
   const port=await page.evaluate(async()=>(await window.orbitAPI.invoke('locallink-diagnostics')).port);
   client=await peer.discover('127.0.0.1:'+port);
