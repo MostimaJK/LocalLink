@@ -1,5 +1,9 @@
 # LocalLink Changelog
 
+## v1.7.0 — Selective folder sync (release candidate)
+
+Choose folders and transfer direction, review conflicts, restore previous versions and track a batch on both devices. Includes paged comparisons, cached file hashes and verified retries for interrupted reads. See [release notes](docs/RELEASE-NOTES-1.7.0.md).
+
 ## v1.6.1 — Conversations and image previews
 
 Fixed paste targeting and scrolling in My Favorites. Click empty conversation space to focus the composer, copy items from the list and zoom or pan images. See [release notes](docs/RELEASE-NOTES-1.6.1.md).

@@ -489,10 +489,23 @@ dialog.ll-folders :is(#shared-name,#shared-path):focus{outline:1px solid var(--t
 .ll-folders .ll-select button{width:100%}
 .ll-folders .ll-select{width:164px}
 dialog.ll-folders.is-diff{width:min(840px,95vw)}
+.ll-folders .scope-options .ws-line{flex-wrap:wrap;gap:18px}
+.ll-folders .scope-options input[type=radio]{width:16px;height:16px;flex:none;margin:0;padding:0;accent-color:var(--accent-primary)}
+.ll-folders .scope-options label{white-space:nowrap;display:flex;align-items:center;gap:6px;margin:10px 0}
+.ll-folders .scope-row{padding:6px 0;border-bottom:1px solid var(--border-subtle)}
+.ll-folders .scope-row .scope-open{flex:1;min-width:0;margin:0!important;background:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ll-folders #scope-summary,.ll-folders #scope-path{overflow-wrap:anywhere}
+.ll-folders #scope-tree{max-height:32vh;overflow:auto}
+.ll-folders .sync-text{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:34vh;overflow:auto;margin-top:14px}
+.ll-folders .sync-text>div{min-width:0;overflow-x:auto}
+.ll-folders .sync-text pre{line-height:1.6;margin:0;font-size:12px}
+.ll-folders .sync-text .different{background:#e8a13829}
+.ll-folders .sync-text>div+div .different{background:#35b27129}
 .ll-folders .diff-bar{flex-wrap:wrap;margin:16px 0}
 .ll-folders .filters{margin-left:0}
 .ll-folders .diff-grid{padding:0 14px 8px;margin-top:0;overflow:auto}
 .ll-folders .diff-row{display:grid;grid-template-columns:25px minmax(130px,1fr) 135px 135px 65px;align-items:center;gap:8px;padding:12px 0;margin:0;min-width:545px;font-size:13px;color:var(--text-secondary)}
+.ll-folders .diff-row button[data-act="conflict"]{padding:4px 2px;width:100%;justify-content:center;font-size:12px}
 .ll-folders .diff-row>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ll-folders .diff-head{position:sticky;top:0;z-index:1;background:var(--bg-base);font-size:12px}
 .ll-folders .diff-files{max-height:38vh;overflow:auto}
@@ -502,6 +515,18 @@ dialog.ll-folders.is-diff{width:min(840px,95vw)}
 .ll-folders .diff-files small{display:block;font-size:12px;margin-top:4px;overflow:hidden;text-overflow:ellipsis}
 .ll-folders .diff-grid input[type=checkbox]{margin:0;padding:0;order:0;width:19px;height:19px;grid-column:1}
 .ll-folders .diff-dir button{background:transparent;margin:0;padding-left:4px}
+.ll-folders .diff-dir .folder-toggle{flex:1;min-width:0;justify-content:flex-start;margin-left:0!important}
+.ll-folders .diff-dir .folder-toggle strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ll-folders .diff-dir .folder-more{margin:0!important;padding:6px;color:var(--text-secondary)}
+.ll-folders .ignored-folder>svg{flex:none;width:20px;color:var(--text-secondary)}
+.ll-folders .ignored-folder strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--text-secondary)}
+.ll-folders .folder-actions{position:fixed;inset:auto;margin:0;padding:5px;min-width:190px;color:var(--text-primary);background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:12px;box-shadow:0 8px 28px #0003}
+.ll-folders .folder-actions button{width:100%;justify-content:flex-start;background:transparent;border-radius:8px}
+.ll-folders .folder-actions button:hover{background:var(--bg-hover)}
+.ll-folders .folder-actions button:disabled{opacity:.55}
+.ll-folders .folder-actions svg,.ll-folders .folder-more svg{width:17px;height:17px}
+.ll-folders .diff-dir button:hover{background:var(--bg-hover);color:var(--text-primary)}
+.ll-folders .diff-dir small{flex:none}
 .ll-folders .diff-files .conflict{color:#d79939}
 .ll-folders .diff-files .upload{color:#38b981}
 .ll-folders .diff-files .download{color:var(--accent-primary)}

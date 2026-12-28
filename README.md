@@ -1,5 +1,7 @@
 # LocalLink
 
+[1.7.0 desktop release candidate](docs/RELEASE-NOTES-1.7.0.md) adds selective folder sync. The download links below refer to the published version.
+
 **English** · [繁體中文](README.zh-TW.md)
 
 Share files, folders and text between Windows and Mac computers on the same local network. Each device has its own conversation and transfer history.

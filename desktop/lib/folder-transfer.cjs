@@ -58,18 +58,30 @@ async function receive(folder,src,expected,get,check,archive){
  if(writing.has(dest))throw Error('该文件正在同步');
  writing.add(dest);
  const tmp=path.join(path.dirname(dest),'.ll-'+crypto.randomUUID());
- let handle,created=false;
+ const partial=archive&&src.size>=1024*1024?path.join(archive,'partials',folder.id,
+  crypto.createHash('sha256').update(JSON.stringify([src.name,src.size,src.hash,expected])).digest('hex')):null;
+ let handle,created=false,interrupted=false,offset=0,key;
+ const hash=crypto.createHash('sha256');
  try{
   const prev=await identity(dest);
   if(prev?(await digest(dest))!==expected:expected!==null)changed();
   const space=await fs.statfs(path.dirname(dest));
   if(space.bavail*space.bsize<src.size)throw Error('目标磁盘空间不足');
   handle=await fs.open(tmp,'wx',0o600);created=true;
-  const hash=crypto.createHash('sha256');
-  let offset=0,key;
+  if(partial){
+   const info=await fs.readFile(partial+'.json','utf8').then(JSON.parse).catch(()=>null);
+   if(info&&info.size>0&&info.size<src.size&&await identity(partial)&&await digest(partial)===info.digest){
+    for await(const chunk of require('node:fs').createReadStream(partial)){
+     check();await handle.writeFile(chunk);hash.update(chunk);offset+=chunk.length;
+    }
+    if(offset!==info.size)changed();
+   }
+  }
   do{
    check();
-   const reply=await get({op:'read',name:src.name,offset,key});
+   let reply;
+   try{reply=await get({op:'read',name:src.name,offset,key})}
+   catch(error){interrupted=true;throw error}
    const buf=Buffer.from(reply.data,'base64');
    if((key&&reply.key!==key)||(!buf.length&&offset<src.size)||offset+buf.length>src.size)changed();
    key=reply.key;
@@ -77,6 +89,10 @@ async function receive(folder,src,expected,get,check,archive){
    hash.update(buf);offset+=buf.length;
   }while(offset<src.size);
   if(hash.digest('hex')!==src.hash)changed();
+  if(partial){
+   await fs.unlink(partial+'.json').catch(()=>{});
+   await fs.unlink(partial).catch(()=>{});
+  }
   await handle.sync();await handle.close();handle=null;
   await fs.utimes(tmp,new Date(),new Date(src.mtime));
   if(await locate(folder,src.name)!==dest||await identity(dest)!==prev)changed();
@@ -95,9 +111,17 @@ async function receive(folder,src,expected,get,check,archive){
    check();await fs.link(tmp,dest);
   }
  }finally{
-  writing.delete(dest);
   if(handle)await handle.close().catch(()=>{});
+  if(interrupted&&created&&partial&&offset){
+   try{
+    check();
+    await fs.mkdir(path.dirname(partial),{recursive:true});
+    await fs.copyFile(tmp,partial);
+    await fs.writeFile(partial+'.json',JSON.stringify({size:offset,digest:hash.digest('hex')}));
+   }catch{/* Resume is optional. Never replace the original on failure. */}
+  }
   if(created)await fs.unlink(tmp).catch(()=>{});
+  writing.delete(dest);
  }
 }
-module.exports={read,receive,ignore};
+module.exports={read,receive,ignore,parts,locate,identity,digest};

@@ -1,6 +1,6 @@
 'use strict';
 window.SharedFolders={
- async open(peer,device){
+ async open(peer,device,reviewId){
   const t=window.LocalSendPanel.text,esc=window.Sanitize.escapeHtml;
   const dlg=document.createElement('dialog');
   dlg.className='ll-folders';
@@ -110,6 +110,7 @@ window.SharedFolders={
     dlg.classList.remove('sync-active');
     if(result.preview){
      if(!dlg.open){Notices.add(t("首次同步待確認","首次同步待确认","Review first sync"),item.name,'sync',{...meta,pending:true});return}
+     Object.assign(item,await link('rules',{id:item.id}));
      window.FolderLinks.diff(dlg,item,result.preview,render,esc,icon,index);
      hint(t("首次同步，請確認要傳送的檔案","首次同步，请确认要传输的文件","Review files before the first sync"));
      return;
@@ -128,14 +129,114 @@ window.SharedFolders={
     throw error;
    }finally{Notices.finish(item.id);dlg.classList.remove('sync-active')}
   }
+  function exclusions(item){
+   dlg.excludedItem=item;
+   const mine=item.excluded||[],other=item.otherExcluded||[];
+   const entry=(name,i)=>'<section><div class="ws-line"><strong style="overflow-wrap:anywhere">'+esc(name)+'</strong>'+
+    (i===undefined?'<small>'+t('對方設定','对方设置','Set by peer')+'</small>':btn('include',t('取消排除','取消排除','Remove rule')).replace('<button','<button data-rule="'+i+'"'))+'</div></section>';
+   render(t('排除目錄','排除目录','Excluded folders'),'<b>'+esc(item.name)+'</b><p>'+
+    t('雙端略過這些目錄及子目錄，已有檔案不會刪除。對方設定於下次比對更新。','两端跳过这些目录及子目录，不删除已有文件。对方设置在下次比对时更新。','Both sides skip these folders and their contents. Existing files stay in place. Peer rules refresh on comparison.')+
+    '</p><div class="ws-picker"><input id="exclude-path" type="text" maxlength="512" placeholder="'+t('相對路徑，例如 作品集','相对路径，例如 作品集','Relative path, e.g. Portfolio')+'">'+btn('excludePath',t('排除','排除','Exclude'))+'</div>'+
+    mine.map(entry).join('')+other.map(n=>entry(n)).join(''),true);
+  }
   dlg.onclick=e=>{
    const b=e.target.closest('[data-act]');if(!b)return;
    const folder=items[b.closest('[data-index]')?.dataset.index];
    switch(b.dataset.act){
+    case 'scope':run(()=>window.FolderTools.scope({item:links[+b.dataset.link],link,render,esc,btn,run,refresh:next=>{links=next;home()}}));break;
+    case 'exclusions':exclusions(links[+b.dataset.link]);break;
+    case 'exclude':case 'restoreSync':case 'excludePath':case 'include':run(async()=>{
+     const preview=['exclude','restoreSync'].includes(b.dataset.act),remove=['include','restoreSync'].includes(b.dataset.act);
+     const item=preview?links[+b.dataset.link]:dlg.excludedItem;
+     const name=preview?b.dataset.path:remove?item.excluded[+b.dataset.rule]:dlg.querySelector('#exclude-path').value.trim().replaceAll('\\','/').replace(/\/+$/,'');
+     if(!name)return;
+     const prompt=remove?t('取消排除後，目錄可能自動同步。','取消排除后，目录可能自动同步。','Removing this rule may automatically sync this folder.'):
+      t('永久略過整個目錄及子目錄，直至取消排除。保留已有檔案。','持续跳过整个目录及子目录，直到取消排除。已有文件会保留。','Skip this entire folder and its contents until the rule is removed. Existing files are retained.');
+     if(!window.confirm(name+'\n'+prompt))return;
+     const selected=preview?dlg.selection():null;
+     links=await link(remove?'include':'exclude',{id:item.id,name});
+     const index=links.findIndex(r=>r.id===item.id);
+     if(index<0){home();return}
+     if(!preview){exclusions(links[index]);return}
+     home();
+     const rows=await link('compare',{id:item.id});
+     Object.assign(links[index],await link('rules',{id:item.id}));
+     if(remove)selected.push(...rows.filter(r=>r.name===name||r.name.startsWith(name+'/')));
+     links[index].count=rows.length;links[index].checkedAt=Date.now();
+     window.FolderLinks.diff(dlg,links[index],rows,render,esc,icon,index,selected);
+    });break;
+    case 'auto':run(async()=>{
+     const item=links[+b.dataset.link];
+     if(!item.auto&&!window.confirm(item.name+' — '+t(
+      '雙方開啟後，新增或修改的檔案會自動傳送，現有檔案可能被更新。衝突及刪除會略過。只為信任的資料夾開啟。',
+      '双方开启后，新增或修改的文件会自动传输，已有文件可能被更新。冲突和删除会跳过。仅为可信目录开启。',
+      'When enabled on both devices, new and changed files transfer automatically, including updates to existing files. Conflicts and deletions are skipped. Enable only for a trusted folder.')))return;
+     links=await link('auto',{id:item.id,value:!item.auto});home();
+    });break;
+    case 'history':run(async()=>{
+     const item=links[+b.dataset.link],versions=await link('history',{id:item.id});
+     dlg.archiveItem=item;
+     const total=versions.reduce((sum,v)=>sum+v.size,0);
+     const cutoff=Date.now()-30*86400000;
+     const old=versions.filter(v=>v.time<cutoff);
+     const summary='<section><b>'+Notices.fmt(total)+' · '+versions.length+'</b><p>'+t('預設永久保留。勾選後可手動清理。','默认永久保留。勾选后可手动清理。','Keep forever by default. Select backups for manual cleanup.')+'</p><div class="ws-line">'+btn('oldBackups',t('選取 30 天前','选中 30 天前','Select older than 30 days')+' · '+Notices.fmt(old.reduce((n,v)=>n+v.size,0)))+btn('purge',t('清理所選','清理所选','Clean selected'))+'</div></section>';
+     render(t('本機版本記錄','本机版本记录','Local history'),
+      '<b>'+esc(item.name)+'</b><p>'+t('還原會在原資料夾建立副本，副本也可同步。','恢复会在原目录创建副本，副本也可同步。','Restores create a separate copy in this folder which can also sync.')+'</p>'+
+      summary+(versions.map(v=>'<section><input type="checkbox" aria-label="'+esc(v.name)+'" data-backup="'+esc(v.id)+'"><b style="overflow-wrap:anywhere">'+esc(v.name)+'</b><div class="ws-line">'+new Date(v.time).toLocaleString(window.I18n.locale)+' · '+Notices.fmt(v.size)+btn('recover',t('還原副本','恢复副本','Restore copy'),'history').replace('<button','<button data-version="'+esc(v.id)+'"')+'</div></section>').join('')||'<section>'+t('尚無覆蓋前的備份','暂无覆盖前的备份','No previous versions yet.')+'</section>'),true);
+    });break;
+    case 'oldBackups':
+     for(const box of dlg.querySelectorAll('[data-backup]'))box.checked=Number(box.dataset.backup.slice(0,13))<Date.now()-30*86400000;
+     break;
+    case 'purge':run(async()=>{
+     const boxes=[...dlg.querySelectorAll('[data-backup]:checked')];
+     if(!boxes.length)return;
+     const list=boxes.map(box=>box.getAttribute('aria-label')+' · '+new Date(Number(box.dataset.backup.slice(0,13))).toLocaleString()).join('\n');
+     if(!confirm(t('永久刪除以下備份？','永久删除以下备份？','Delete these backups permanently?')+'\n'+list))return;
+     await link('purge',{id:dlg.archiveItem.id,value:boxes.map(box=>box.dataset.backup)});home();
+    });break;
+    case 'recover':run(async()=>{
+     const name=await link('recover',{id:dlg.archiveItem.id,value:b.dataset.version});
+     home();hint(t('已建立副本','已创建副本','Copy created')+' · '+name);
+    });break;
+    case 'conflict':{
+     const row=dlg.conflictRows[+b.dataset.row];
+     dlg.resolution={row,item:links[+b.dataset.link]};
+     const choice=(file,action,label)=>file?'<section><div class="ws-line">'+new Date(file.mtime).toLocaleString(window.I18n.locale)+' · '+Notices.fmt(file.size)+btn(action,label)+'</div><code>SHA-256 '+esc(file.hash.slice(0,16))+'…</code></section>':'';
+     render(t('處理衝突','处理冲突','Resolve conflict'),'<b style="overflow-wrap:anywhere">'+esc(row.name)+'</b><p>'+t('選擇要同步至兩端的版本。返回可保留雙方原檔。','选择要同步至两端的版本。返回可保留双方原件。','Choose a version for both devices. Go back to keep both originals.')+'</p>'+
+      choice(!row.noUpload&&row.local,'upload',t('採用本機版本','采用本机版本','Use local'))+
+      choice(!row.noDownload&&row.remote,'download',t('採用對方版本','采用对方版本','Use peer'))+
+      (row.local&&row.remote&&!row.noDownload?btn('both',t('另存對方副本','另存对方副本','Save peer copy')):'')+'<div id="sync-text"></div>',true);
+     const area=dlg.querySelector('#sync-text');
+     if(row.local&&row.remote&&!row.noDownload&&/\.(txt|md|json)$/i.test(row.name)){
+      link('text',{id:dlg.resolution.item.id,name:row.name,value:row}).then(data=>{
+       if(area.isConnected)window.FolderTools.text(area,data);
+      }).catch(()=>{area.textContent=t('請重新整理差異','请刷新差异','Refresh differences')});
+     }
+     break;
+    }
+    case 'both':run(async()=>{
+     const {row,item}=dlg.resolution;
+     const copy=await link('both',{id:item.id,name:row.name,value:row});
+     home();hint(t('已另存，原衝突保留','已另存，原冲突保留','Copy saved. Original conflict retained')+' · '+copy);
+    });break;
+    case 'upload':case 'download':run(async()=>{
+     const {row,item}=dlg.resolution;
+     if(!window.confirm(b.textContent+' · '+row.name+' — '+t('確認更新另一端？','确认更新另一端？','Update the other device?')))return;
+     await link('resolve',{id:item.id,name:row.name,selected:[{...row,kind:b.dataset.act}]});
+     links=await link('list');home();hint(t('已解決衝突','已解决冲突','Conflict resolved'));
+    });break;
     case 'config':case 'accept':edit(null,{...links[Number(b.dataset.link)],index:Number(b.dataset.link)});break;
     case 'rescan':case 'reload':case 'diff':run(async()=>{
      const item=links[Number(b.dataset.link)];
-     const rows=await link('compare',{id:item.id});
+     const progress=Notices.start(item.id,item.name,()=>link('stop',{id:item.id}));
+     progress.querySelector('.hide-job').remove();
+     progress.querySelector('.stop-job').textContent=t('取消比對','取消比对','Cancel comparison');
+     dlg.inert=false;dlg.classList.add('sync-active');dlg.append(progress);
+     let rows;
+     try{rows=await link('compare',{id:item.id})}
+     finally{Notices.finish(item.id);dlg.classList.remove('sync-active');dlg.inert=true}
+     if(!dlg.open)return;
+     Object.assign(item,await link('rules',{id:item.id}));
      item.count=rows.length;item.checkedAt=Date.now();item.failed=false;
      if(b.dataset.act==='rescan'){links=await link('list');home();return}
      window.FolderLinks.diff(dlg,item,rows,render,esc,icon,Number(b.dataset.link));
@@ -214,5 +315,9 @@ window.SharedFolders={
   render(t('共享資料夾','共享文件夹','Shared folders'),'');
   dlg.showModal();
   await run(async()=>{items=await request('state');links=await link('list');home();link('trustState').then(status=>{trust=status;if(dlg.open&&!busy&&dlg.querySelector('[data-act=add]'))home()}).catch(()=>{})});
+  if(reviewId){
+   const index=links.findIndex(i=>i.id===reviewId);
+   dlg.querySelector('[data-act=diff][data-link="'+index+'"]')?.click();
+  }
  }
 };

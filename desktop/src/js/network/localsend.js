@@ -175,7 +175,7 @@ class LocalSend {
   const waiter=authenticatedPeerId||ip;
   if(action==='ll-workspace'){
    if(!authenticatedPeerId||!this.opts.workspace)return reply(403);
-   try{return reply(200,await this.opts.workspace(authenticatedPeerId,await jsonBody(req,2048)));}
+   try{return reply(200,await this.opts.workspace(authenticatedPeerId,await jsonBody(req,40*1024)));}
    catch{return reply(403);}
   }
   if(action==='locallink-clipboard'){

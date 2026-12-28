@@ -80,8 +80,9 @@
    if(center)for(const panel of jobs.values())if(!panel.closest('dialog'))center.querySelector('header').after(panel);
   }
  };
- api.on('ll-folder-invite',({peerId,type,name,id})=>Notices.add({invite:trNotice("收到共享資料夾邀請","收到共享文件夹邀请","Shared folder invitation"),accept:trNotice("對方已接受邀請","对方已接受邀请","Invitation accepted"),reject:trNotice("對方已拒絕邀請","对方已拒绝邀请","Invitation declined")}[type],name,'sync',{peerId,id,pending:type==='invite'}));
+ api.on('ll-folder-invite',({peerId,type,name,id})=>Notices.add({conflicts:trNotice('自動同步已略過衝突','自动同步已跳过冲突','Auto-sync skipped conflicts'),invite:trNotice("收到共享資料夾邀請","收到共享文件夹邀请","Shared folder invitation"),accept:trNotice("對方已接受邀請","对方已接受邀请","Invitation accepted"),reject:trNotice("對方已拒絕邀請","对方已拒绝邀请","Invitation declined")}[type],name,'sync',{peerId,id,pending:type==='invite'||type==='conflicts'}));
  api.on('ll-sync-progress',d=>{
+  if(d.remote)return;
   const panel=jobs.get(d.id);if(!panel)return;
   const bar=panel.querySelector('progress'),speed=d.bytes*1000/Math.max(1,Date.now()-d.started);
   bar.max=d.bytesTotal||d.total;bar.value=d.bytesTotal?d.bytes:d.done;

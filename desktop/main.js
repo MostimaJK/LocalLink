@@ -1686,7 +1686,7 @@ app.whenReady().then(async () => {
     return {ok:false};
   });
   function saveDeviceTrust(peerId, value) {
-    if(!value.paired){globalDb.setSetting('ll.syncTrust.'+peerId,false);globalDb.setSetting('ll.links.'+peerId,[]);clips.revoke(peerId);globalDb.setSetting('ll.workspace.'+peerId,null);}
+    if(!value.paired){links.revoke(peerId);globalDb.setSetting('ll.syncTrust.'+peerId,false);globalDb.setSetting('ll.links.'+peerId,[]);clips.revoke(peerId);globalDb.setSetting('ll.workspace.'+peerId,null);}
     globalDb.setSetting('locallink.trust.'+peerId,value);
     if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send('locallink-trust-changed',{peerId});
   }
@@ -2144,6 +2144,7 @@ app.whenReady().then(async () => {
     }
     const result=await links.local(peerId,{op,id,name,invite,interval,value,selected,folderId:item?.folder?.id},folder).catch(error=>{
       const translations=new Map([
+        ['请先完成双向同步并解决所有差异',['請先完成雙向同步並處理所有差異','请先完成双向同步并解决所有差异','Sync and resolve all differences first.']],
         ['目录关联无效或授权已失效',['資料夾關聯無效或授權已失效','目录关联无效或授权已失效','Folder link or permission expired.']],
         ['目录条目过多，请缩小范围',['資料夾項目過多，請縮小範圍','目录条目过多，请缩小范围','Too many entries. Select a smaller folder.']],
         ['比对时文件已改变，请重试',['比對時檔案已變更，請重試','比对时文件已改变，请重试','File changed during comparison. Try again.']],

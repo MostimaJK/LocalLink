@@ -1,11 +1,28 @@
 // Device-wide views over the existing indexed transfer store.
 window.TransferCenter={
+ folderRuns:new Map(window.orbitAPI.dbGetSetting('ll.syncHistory.v17',[]).slice().reverse().map(d=>[d.peerId+'/'+d.id+'/'+(d.remote?'remote':'local')+'/'+d.run,d])),
+ folderRows(o,peers,t,esc,panel){
+  if(o.offset)return '';
+  const results=[];
+  for(const d of [...this.folderRuns.values()].reverse()){
+   const status=!d.status?'active':d.status==='completed'?'completed':'failed';
+   if(status!==o.filter||(!d.remote&&!d.status&&this.host.querySelector('.ll-sync-job[data-job-id="'+d.id+'"]')))continue;
+   const peer=peers.get(d.peerId),device=peer?window.LocalLinkDevices.name(peer):d.peerId;
+   if(!(d.folder+' '+device+' '+d.name).toLowerCase().includes(o.query.toLowerCase()))continue;
+   const direction=d.direction==='upload'?t('傳送','发送','Sending'):t('接收','接收','Receiving');
+   const label=d.status==='unconfirmed'?t('結果未確認','结果未确认','Unconfirmed'):d.status==='completed'?t('同步完成','同步完成','Synced'):d.status==='stopped'?t('已暫停','已暂停','Paused'):d.status?t('同步未完成','同步未完成','Incomplete'):direction;
+   const bar=d.status?'':'<progress max="'+(d.bytesTotal||d.total)+'" value="'+(d.bytesTotal?d.bytes:d.done)+'"></progress>';
+   const review=status==='failed'?'<div class="ll-file-actions"><button data-folder-review="'+esc(d.id)+'" data-peer="'+esc(d.peerId)+'">'+t('重新比對','重新比对','Review changes')+'</button></div>':'';
+   results.push('<article class="ll-center-card ll-folder-run"><div class="ll-center-content"><div class="ll-center-description"><strong>'+esc(d.folder)+' · '+label+'</strong><p>'+esc(device)+' · '+new Date(d.started).toLocaleString()+' · '+esc(d.name)+'</p>'+(d.issue?'<p>'+window.FolderTools.issue(d.issue)+'</p>':'')+bar+'<p>'+d.done+' / '+d.total+' · '+panel.size(d.bytes)+' / '+panel.size(d.bytesTotal)+'</p></div>'+review+'</div></article>');
+  }
+  return results.join('');
+ },
  active:['queued','preparing','awaiting','transferring','confirming','receiving','verifying'],
  options:{tasks:{query:'',filter:'active',offset:0},received:{query:'',filter:'',offset:0}},
  open(mode){window.store.setState({activeTab:'dms',activeView:'friends',activeChatId:'locallink-view:'+mode});},
  badge(){
   const button=document.getElementById('btn-nav-gallery');if(!button||window.orbitAPI.dbGetSetting('locallink.transport','localsend')!=='localsend')return;
-  const count=window.orbitAPI.sendSync('locallink-active-count');
+  const count=window.orbitAPI.sendSync('locallink-active-count')+[...this.folderRuns.values()].filter(r=>!r.status).length;
   let badge=button.querySelector('.ll-task-badge');if(!badge){badge=document.createElement('span');badge.className='ll-task-badge';button.append(badge);}badge.textContent=count>=1000?'999+':String(count);badge.hidden=!count;
  },
  render(host,mode){
@@ -76,6 +93,7 @@ window.TransferCenter={
    }
   }
   if(mode==='tasks'&&o.filter==='active'&&rows.length>1)waiting+='<div class="ll-file-actions ll-queue-controls"><button data-stop-page>'+t('取消此頁傳輸','取消本页传输','Cancel transfers on page')+'</button></div>';
+  if(mode==='tasks')waiting+=this.folderRows(o,peers,t,esc,panel);
   list.innerHTML=waiting+rows.map(r=>{
    const peer=peers.get(r.peerId),name=r.peerId==='web:browser'?panel.browserLabel():peer?window.LocalLinkDevices.name(peer):r.peerId;
    const running=this.active.includes(r.status),retry=r.direction==='outgoing'&&['failed','cancelled'].includes(r.status),available=!!r.path;
@@ -88,6 +106,10 @@ window.TransferCenter={
    for(const r of rows)await window.orbitAPI.invoke('locallink-cancel-transfer',r.id);
    this.rows();
   };
+  list.querySelectorAll('[data-folder-review]').forEach(b=>b.onclick=()=>{
+   const peer=peers.get(b.dataset.peer)||{userId:b.dataset.peer};
+   window.SharedFolders.open(peer,peer.username||peer.userId,b.dataset.folderReview);
+  });
   list.querySelectorAll('[data-queue]').forEach(b=>b.onclick=()=>this.action('ll-queue',{action:b.dataset.queue,id:b.dataset.job}));
   const limit=list.querySelector('#ll-queue-limit');
   if(limit)limit.onchange=()=>this.action('ll-queue',{action:'limit',id:Number(limit.value)});
@@ -115,6 +137,14 @@ window.TransferCenter={
  }
 };
 const refreshTransferCenter=()=>{if(window.TransferCenter.timer)return;window.TransferCenter.timer=setTimeout(()=>{window.TransferCenter.timer=null;window.TransferCenter.badge();window.TransferCenter.rows();},200);};
+window.orbitAPI.on('ll-sync-progress',d=>{
+ if(!d.run)return;
+ const runs=window.TransferCenter.folderRuns;
+ const key=d.peerId+'/'+d.id+'/'+(d.remote?'remote':'local')+'/'+d.run;
+ runs.set(key,d);
+ if(runs.size>100)for(const [id,row] of runs){if(row.status)runs.delete(id);if(runs.size<=100)break}
+ refreshTransferCenter();
+});
 window.orbitAPI.on('ll-queue-change',refreshTransferCenter);
 window.orbitAPI.on('locallink-batch-progress',refreshTransferCenter);
 window.orbitAPI.on('locallink-transfer-result',refreshTransferCenter);

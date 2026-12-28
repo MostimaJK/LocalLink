@@ -1,5 +1,7 @@
 # LocalLink
 
+[1.7.0 桌面候選版](docs/RELEASE-NOTES-1.7.0.md) 新增選擇性資料夾同步。以下下載連結仍指向已發布版本。
+
 [English](README.md) · **繁體中文**
 
 在同一個區域網路內，讓 Windows 與 Mac 互傳檔案、資料夾和文字。每台裝置都有獨立的對話與傳輸記錄。
