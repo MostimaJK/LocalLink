@@ -1,14 +1,12 @@
 # LocalLink
 
-[1.7.0 desktop release candidate](docs/RELEASE-NOTES-1.7.0.md) adds selective folder sync. The download links below refer to the published version.
-
 **English** · [繁體中文](README.zh-TW.md)
 
 Share files, folders and text between Windows and Mac computers on the same local network. Each device has its own conversation and transfer history.
 
 [Mobile preview](mobile/locallink/README.md) · Scan the desktop QR code to pair a mobile browser without installing an app.
 
-Latest published build · **[LocalLink 1.6.1](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.1)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.6.1.md)
+Latest published build · **[LocalLink 1.7.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.7.0)** · [Download](#download) · [Technical notes](docs/RELEASE-NOTES-1.7.0.md)
 
 ![My Favorites with the content overview open](docs/screenshots/favorites-160-en.png)
 
@@ -16,18 +14,18 @@ Latest published build · **[LocalLink 1.6.1](https://github.com/MostimaJK/Local
 
 | Platform | Download | Size |
 | --- | --- | ---: |
-| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-Setup-1.6.1.exe) | 110.2 MiB |
-| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-Portable.exe) | 109.9 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-arm64.dmg) | 126.2 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-x64.dmg) | 132.7 MiB |
+| Windows x64 | [Installer](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-Setup-1.7.0.exe) | 110.2 MiB |
+| Windows x64 | [Portable](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-1.7.0-Portable.exe) | 110.0 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-1.7.0-arm64.dmg) | 126.2 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-1.7.0-x64.dmg) | 132.7 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/SHA256SUMS.txt) · Windows builds are unsigned. Both Mac builds are ad-hoc signed and have not been notarized by Apple. To install on Mac, open the DMG and drag LocalLink to Applications.
 
-## What's new in 1.6.1
+## What's new in 1.7.0
 
-- Click empty space in a conversation or My Favorites to type or paste. Pasting a screenshot in Favorites now keeps it there, even after switching devices.
-- Newly saved favorites scroll into view. Copy text or images from the list, expand notes inline and open longer entries in a separate reader.
-- In image previews, scroll over a detail to zoom, drag to pan and double-click to reset. Switching conversations also reduces thumbnail flicker.
+- Choose subfolders in Sync scope or right-click a folder to ignore it. Existing files stay in place.
+- Select two-way, send-only or receive-only sync. Enable automatic sync on both devices to send edits on save and track progress on either computer.
+- Review conflicting text side by side, save a peer copy or restore a previous version. Deletions never propagate.
 
 ### My Favorites
 

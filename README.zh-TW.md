@@ -1,14 +1,12 @@
 # LocalLink
 
-[1.7.0 桌面候選版](docs/RELEASE-NOTES-1.7.0.md) 新增選擇性資料夾同步。以下下載連結仍指向已發布版本。
-
 [English](README.md) · **繁體中文**
 
 在同一個區域網路內，讓 Windows 與 Mac 互傳檔案、資料夾和文字。每台裝置都有獨立的對話與傳輸記錄。
 
 [手機端預覽](mobile/locallink/README.md) · 使用手機瀏覽器掃描電腦上的 QR 碼即可配對，不必安裝 App。
 
-已發行版本 · **[LocalLink 1.6.1](https://github.com/MostimaJK/LocalLink/releases/tag/v1.6.1)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.6.1.md)
+已發行版本 · **[LocalLink 1.7.0](https://github.com/MostimaJK/LocalLink/releases/tag/v1.7.0)** · [下載](#下載) · [技術說明](docs/RELEASE-NOTES-1.7.0.md)
 
 ![我的收藏與分類統計](docs/screenshots/favorites-160-zh-Hant.png)
 
@@ -16,18 +14,18 @@
 
 | 平台 | 下載 | 大小 |
 | --- | --- | ---: |
-| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-Setup-1.6.1.exe) | 110.2 MiB |
-| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-Portable.exe) | 109.9 MiB |
-| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-arm64.dmg) | 126.2 MiB |
-| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/LocalLink-1.6.1-x64.dmg) | 132.7 MiB |
+| Windows x64 | [安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-Setup-1.7.0.exe) | 110.2 MiB |
+| Windows x64 | [免安裝版](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-1.7.0-Portable.exe) | 110.0 MiB |
+| macOS · Apple silicon | [ARM64](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-1.7.0-arm64.dmg) | 126.2 MiB |
+| macOS · Intel | [x64](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/LocalLink-1.7.0-x64.dmg) | 132.7 MiB |
 
-[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.6.1/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
+[SHA-256](https://github.com/MostimaJK/LocalLink/releases/download/v1.7.0/SHA256SUMS.txt) · Windows 版本尚未簽章。兩款 Mac 版本均採臨時簽章，尚未經 Apple 公證。開啟 DMG 後，將 LocalLink 拖入「應用程式」即可。
 
-## 1.6.1 更新重點
+## 1.7.0 更新重點
 
-- 點一下對話或「我的收藏」的空白處，即可輸入或貼上內容。修正從裝置切回收藏後，貼上截圖會跳回裝置對話的問題。
-- 儲存後自動捲到最新收藏。可直接複製文字或圖片，在列表中展開筆記，較長的文章則另開閱讀視窗。
-- 預覽圖片時，將游標移到想看的細節，滾動滾輪縮放，拖曳移動，按兩下還原。切換對話時也減少了縮圖閃爍。
+- 在「同步範圍」選取要同步的子資料夾，或按右鍵忽略整個目錄。已存在的檔案會保留。
+- 選擇雙向、僅傳送或僅接收。在兩台裝置分別開啟自動同步，即可在儲存後傳送變更，並在兩端查看進度。
+- 遇到衝突時可並排比較文字、另存對方副本，或從版本記錄還原。刪除操作不會同步。
 
 ### 我的收藏
 
