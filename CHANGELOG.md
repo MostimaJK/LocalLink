@@ -1,6 +1,6 @@
 # LocalLink Changelog
 
-## v1.7.0 — Selective folder sync (release candidate)
+## v1.7.0 — Selective folder sync
 
 Choose folders and transfer direction, review conflicts, restore previous versions and track a batch on both devices. Includes paged comparisons, cached file hashes and verified retries for interrupted reads. See [release notes](docs/RELEASE-NOTES-1.7.0.md).
 

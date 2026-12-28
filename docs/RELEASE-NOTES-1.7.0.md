@@ -1,6 +1,6 @@
-# LocalLink 1.7.0 desktop release candidate
+# LocalLink 1.7.0 · Selective folder sync
 
-Windows x64 setup and portable builds. Both are unsigned. The GitHub release is pending physical two-device acceptance.
+Windows x64 installer and portable builds are unsigned. macOS builds for Apple silicon and Intel are ad-hoc signed and not notarized. Back up important folders and install 1.7.0 on both devices before enabling automatic sync.
 
 ## Folder sync
 
@@ -14,12 +14,12 @@ Windows x64 setup and portable builds. Both are unsigned. The GitHub release is 
 ## Upgrade and acceptance
 
 1. Back up both folders and app profiles. Disable automatic sync, quit both tray apps and run the same build on both Windows PCs. Test with disposable folders first. Check the scope before the first transfer.
-2. Follow the [Chinese guide](folder-sync-preview.md) and [two-device checklist](folder-sync-roadmap.md). Confirm ignored folders stay local even after restart. Check both directions, offline edits, conflicts, recovery, network changes, low disk space and revocation mid-transfer. Stop release on unexpected disclosure, overwrite or loss.
+2. Follow the [Chinese guide](folder-sync-preview.md) and [two-device checklist](folder-sync-roadmap.md). Confirm ignored folders stay local even after restart. Check both directions, offline edits, conflicts, recovery, network changes, low disk space and revocation mid-transfer. Disable sync if you see unexpected transfers or file changes.
 3. To roll back, disable auto-sync on both ends, quit both apps and restore the previous app and matching profile backups. Review current files separately before enabling any sync. Do not run two versions against the same profile.
 
 ## Developer verification
 
-From desktop run npm run test:folders, npm run test:native and npm run test:release. For the packaged-only resource test set LOCALLINK_TEST_EXECUTABLE to the unpacked executable. Local HTTPS tests use temporary roots on one Windows host. Physical Windows pairs and macOS are unverified.
+From desktop run npm run test:folders, npm run test:native and npm run test:release. For the packaged-only resource test set LOCALLINK_TEST_EXECUTABLE to the unpacked executable. Local HTTPS tests use temporary roots on one Windows host. Physical two-device testing remains outstanding.
 
 Single Windows sample from node tests/folder-benchmark.cjs, small files plus one 128 MiB binary. Times in ms. Bytes count file contents read for hashing, excluding metadata and network traffic. RSS is process memory at the end of each pass.
 
