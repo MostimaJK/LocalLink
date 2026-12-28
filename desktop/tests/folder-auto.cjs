@@ -3,7 +3,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {create}=require('../lib/folder-links.cjs');
 const {grant}=require('../lib/workspace.cjs');
 async function pair(t){
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ll-dual-'));
+ const dir=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'ll-dual-'));
  const peers={};
  t.after(()=>{for(const peer of Object.values(peers))peer.close();fs.rmSync(dir,{force:true,recursive:true})});
  let id;
