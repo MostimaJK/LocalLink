@@ -203,6 +203,8 @@ test('pair directories and compare over HTTPS',async()=>{
   await click('syncAll');
   await expect.poll(()=>fs.existsSync(path.join(mine,'four.txt'))&&fs.existsSync(path.join(mine2,'three.txt'))).toBe(true);
   await service.local(client.id,{op:'remove',id:otherInvite.id});
+  // On short desktops the five-second status popover overlaps the close control.
+  await expect(d.locator('.ll-sync-toast')).toBeHidden({timeout:8000});
   await click('close');await expect(d).toHaveCount(0);
   await page.locator('#ll-notices').click();
   await expect(page.locator('#notice-view')).toContainText('文件夹同步完成');
