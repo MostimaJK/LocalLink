@@ -38,7 +38,7 @@ window.SharedFolders={
   }
   function home(){
    discard();
-   render(t('共享資料夾','共享文件夹','Shared folders'),`<div class="ws-line">${icon('monitor')}<strong>${esc(device)}</strong>${btn('trust',trustLabel(),trust.mine&&trust.other?'shield-check':'shield')}${links.filter(r=>r.state==='linked'&&!r.paused&&!r.remotePaused).length>1?btn('syncAll',t("全部同步","全部同步","Sync all"),'refresh-cw'):''}${btn('add',add,'plus')}</div>
+   render(t('共享資料夾','共享文件夹','Shared folders'),`<div class="ws-line sync-peer">${icon('monitor')}<strong>${esc(device)}</strong>${btn('trust',trustLabel(),trust.mine&&trust.other?'shield-check':'shield')}${links.filter(r=>r.state==='linked'&&!r.paused&&!r.remotePaused).length>1?btn('syncAll',t("全部同步","全部同步","Sync all"),'refresh-cw'):''}${btn('add',add,'plus')}</div>
     ${window.FolderLinks.cards(links,btn,icon,esc)}
     ${items.map((f,i)=>`<section data-index="${i}">
       <div class="ws-line"><b>${icon('folder')}${esc(f.name)}</b>${btn('openRead',t("開啟資料夾","打开文件夹","Open folder"),'folder-open','square')}${btn('edit',t('資料夾設定','文件夹设置','Folder settings'),'settings-2','square')}</div>
@@ -143,7 +143,7 @@ window.SharedFolders={
    const b=e.target.closest('[data-act]');if(!b)return;
    const folder=items[b.closest('[data-index]')?.dataset.index];
    switch(b.dataset.act){
-    case 'scope':run(()=>window.FolderTools.scope({item:links[+b.dataset.link],link,render,esc,btn,run,refresh:next=>{links=next;home()}}));break;
+    case 'scope':run(()=>window.FolderTools.scope({icon,item:links[+b.dataset.link],link,render,esc,btn,run,refresh:next=>{links=next;home()}}));break;
     case 'exclusions':exclusions(links[+b.dataset.link]);break;
     case 'exclude':case 'restoreSync':case 'excludePath':case 'include':run(async()=>{
      const preview=['exclude','restoreSync'].includes(b.dataset.act),remove=['include','restoreSync'].includes(b.dataset.act);

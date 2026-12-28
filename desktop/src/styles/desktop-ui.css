@@ -489,13 +489,76 @@ dialog.ll-folders :is(#shared-name,#shared-path):focus{outline:1px solid var(--t
 .ll-folders .ll-select button{width:100%}
 .ll-folders .ll-select{width:164px}
 dialog.ll-folders.is-diff{width:min(840px,95vw)}
-.ll-folders .scope-options .ws-line{flex-wrap:wrap;gap:18px}
-.ll-folders .scope-options input[type=radio]{width:16px;height:16px;flex:none;margin:0;padding:0;accent-color:var(--accent-primary)}
-.ll-folders .scope-options label{white-space:nowrap;display:flex;align-items:center;gap:6px;margin:10px 0}
-.ll-folders .scope-row{padding:6px 0;border-bottom:1px solid var(--border-subtle)}
-.ll-folders .scope-row .scope-open{flex:1;min-width:0;margin:0!important;background:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ll-folders #scope-summary,.ll-folders #scope-path{overflow-wrap:anywhere}
-.ll-folders #scope-tree{max-height:32vh;overflow:auto}
+/* Folder overview and scope editor */
+dialog.ll-folders:not(.sync-active):has(.sync-peer,.scope-options){width:min(622px,94vw);container-type:inline-size}
+dialog.ll-folders[open]:not(.sync-active):has(.sync-peer,.scope-options){display:flex;flex-direction:column}
+.ll-folders:has(.sync-peer,.scope-options) main{min-height:0;padding-block:14px}
+.ll-folders:has(.sync-peer,.scope-options) footer{line-height:1.5;padding-bottom:17px}
+.ll-folders .sync-peer{gap:8px}
+.ll-folders .sync-peer [data-act=trust],.ll-folders .sync-tools button,.ll-folders .sync-settings button,.ll-folders #scope-up,.ll-folders .scope-rule{background:none;color:var(--text-secondary);gap:6px;padding:0 8px;height:30px;border-radius:8px}
+.ll-folders .sync-peer button[data-act=trust]{margin-left:0}
+.ll-folders .sync-peer [data-act=trust]+button{margin-left:auto}
+.ll-folders .sync-card,.ll-folders #scope-tree{background:color-mix(in srgb,var(--bg-base) 58%,var(--bg-surface));margin-bottom:0}
+.ll-folders .sync-card .sync-heading{gap:4px}
+.ll-folders .sync-heading small{margin-right:6px}
+.ll-folders .sync-heading button.square{margin:0;padding:0 7px}
+.ll-folders .sync-card .ws-path{gap:5px 16px;line-height:1.5;margin:10px 0 12px}
+.ll-folders .sync-card .ws-path span:nth-child(even){color:var(--text-primary);user-select:text}
+.ll-folders :is(.sync-settings,.sync-tools,.scope-actions,.scope-nav){display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.ll-folders .sync-settings{border-top:1px solid var(--border-subtle);padding:10px 0 6px;font-size:13px}
+.ll-folders .sync-settings button{margin-left:auto;color:var(--text-primary)}
+.ll-folders .sync-settings button:after{content:'';width:30px;height:18px;border-radius:12px;background:radial-gradient(circle at 9px,white 6px,transparent 7px) #818691}
+.ll-folders .sync-settings button[aria-pressed=true]:after{background:radial-gradient(circle at 21px,white 6px,transparent 7px) var(--accent-primary)}
+.ll-folders .sync-tools{margin:0 -8px 11px}
+.ll-folders .sync-tools .square{margin-left:auto}
+.ll-folders .sync-meta{margin-right:auto;display:grid;gap:2px;overflow-wrap:anywhere}
+.ll-folders .sync-meta small{margin:0}
+.ll-folders .sync-card .ws-bottom .square:first-child{color:var(--text-secondary);padding:0 5px}
+.ll-folders section.scope-options{margin:0;padding:0;background:none;border:0}
+.ll-folders .scope-modes{display:grid;grid-template-columns:repeat(3,1fr);padding:4px;background:var(--bg-base);border-radius:12px;margin:14px 0 16px}
+.ll-folders .scope-options label{display:flex;align-items:center;gap:7px;margin:0;cursor:pointer}
+.ll-folders .scope-modes label{position:relative;justify-content:center;min-height:34px;color:var(--text-secondary);text-align:center;border-radius:9px}
+.ll-folders .scope-modes input[type=radio]{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.ll-folders .scope-modes label:has(:checked){background:var(--bg-surface);color:var(--ll-key);font-weight:600;box-shadow:0 1px 4px #0002}
+.ll-folders .scope-modes label:has(:focus-visible){outline:2px solid var(--accent-primary)}
+.ll-folders .scope-options label:has(:disabled){opacity:.65}
+.ll-folders #scope-summary{margin:6px 0 0 25px;overflow-wrap:anywhere;line-height:1.5}
+.ll-folders .scope-nav{margin:14px 0 6px;min-height:30px}
+.ll-folders #scope-path{overflow-wrap:anywhere;font-size:13px}
+.ll-folders #scope-up,.ll-folders [data-act=applyPolicy]{margin-left:auto}
+.ll-folders #scope-tree{margin:0;padding:6px 12px;overflow:auto;max-height:35vh;color:var(--text-secondary)}
+.ll-folders .scope-row{padding:5px 0;gap:8px}
+.ll-folders .scope-row+.scope-row{border-top:1px solid var(--border-subtle)}
+.ll-folders .scope-row .scope-open{flex:1;min-width:0;margin:0!important;padding:0 4px;background:none;color:var(--text-primary)}
+.ll-folders .scope-open span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ll-folders .scope-open svg:first-child{color:var(--accent-primary);width:18px;height:18px}
+.ll-folders .scope-open svg:last-child{color:var(--text-secondary);width:14px}
+.ll-folders .is-muted .scope-open{opacity:.68}
+.ll-folders .is-muted .scope-rule{color:var(--ll-key)}
+.ll-folders .scope-actions{width:100%}
+dialog.ll-folders :is(.scope-filter,.scope-row) input[type=checkbox]{order:-1!important;margin:0!important;width:18px;height:18px;flex:none;padding:0;border-radius:5px!important}
+dialog.ll-folders :is(.scope-actions,.scope-row,.scope-nav) [hidden]{display:none!important}
+dialog.ll-folders :is(.sync-peer,.sync-card,.scope-row,.scope-nav) button:not(.primary):not(:disabled):hover{background:var(--bg-hover);color:var(--text-primary)}
+.ll-folders .scope-peer{margin-left:auto;color:var(--text-secondary);font-size:12px;font-weight:400;overflow-wrap:anywhere;text-align:right}
+.ll-folders .scope-options b{flex-wrap:wrap}
+.ll-folders .sync-card .ws-bottom button.square:not(:disabled){color:var(--text-secondary)}
+.ll-folders .sync-peer strong{overflow-wrap:anywhere}
+@container(max-width:535px){
+ .ll-folders .sync-peer{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+ .ll-folders .sync-peer [data-act=trust]{grid-row:2;grid-column:1/3;justify-self:start;padding:0;height:23px}
+ .ll-folders .sync-peer [data-act=add]{grid-column:3;grid-row:1}
+ .ll-folders .sync-peer [data-act=syncAll]{grid-column:3;grid-row:2}
+ .ll-folders .sync-card .ws-bottom .sync-meta{flex:1 0 calc(100% - 44px)}
+ .ll-folders .sync-card .ws-bottom :is([data-act=diff],[data-act=sync]){flex:1;justify-content:center;padding-inline:5px}
+ .ll-folders .scope-row .scope-rule{padding:0 4px}
+ .ll-folders #scope-summary{margin-left:0}
+ .ll-folders .sync-tools{gap:1px}
+ .ll-folders .sync-tools button{padding-inline:5px}
+ .ll-folders .scope-modes svg{display:none}
+ .ll-folders .sync-heading{flex-wrap:wrap}
+ .ll-folders .sync-heading b{flex:1}
+}
+
 .ll-folders .sync-text{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-height:34vh;overflow:auto;margin-top:14px}
 .ll-folders .sync-text>div{min-width:0;overflow-x:auto}
 .ll-folders .sync-text pre{line-height:1.6;margin:0;font-size:12px}

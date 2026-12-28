@@ -117,11 +117,24 @@ test('pair directories and compare over HTTPS',async()=>{
   await expect.poll(()=>fs.existsSync(path.join(other,'saved.md')),{timeout:8000}).toBe(true);
   await click('auto');
   fs.mkdirSync(path.join(other,'empty-remote'));
+  async function checkLayout(key){
+   const old=await page.evaluate(()=>document.documentElement.dataset.theme);
+   await shot(key+'-wide');
+   await page.evaluate(()=>document.documentElement.dataset.theme='light');
+   await d.evaluate(el=>el.style.setProperty('width','416px','important'));
+   await shot(key+'-compact');
+   if(key==='overview')expect(await d.evaluate(el=>el.querySelector('[data-act=diff]').offsetTop===el.querySelector('[data-act=sync]').offsetTop)).toBe(true);
+   expect(await d.evaluate(el=>el.querySelector('main').scrollWidth<=el.querySelector('main').clientWidth)).toBe(true);
+   await d.evaluate(el=>el.style.removeProperty('width'));
+   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,old);
+  }
+  await checkLayout('overview');
   await click('scope');await expect(d.locator('#scope-tree')).toContainText('empty-remote');
   await expect(d.locator('#scope-tree')).toContainText('docs');
   await d.locator('#scope-only').check();await d.locator('#scope-tree input[aria-label="docs"]').check();
   await expect(d.locator('#scope-summary')).toContainText('docs');
   await shot('scope');
+  await checkLayout('scope');
   await click('back');
   fs.mkdirSync(path.join(mine,'作品集','视频'),{recursive:true});
   fs.writeFileSync(path.join(mine,'作品集','视频','demo.mp4'),'video');
@@ -181,7 +194,9 @@ test('pair directories and compare over HTTPS',async()=>{
   const folder2=await require('../../lib/workspace.cjs').grant(other2);
   await service.local(client.id,{op:'accept',id:otherInvite.id},folder2);
   await service.local(client.id,{op:'allow',id:otherInvite.id,folderId:folder2.id,value:true});
-  await click('refresh');await click('syncAll');await click('selected');
+  // The five-second status poll replaces the invitation once the peer accepts.
+  await expect(d.locator('[data-act=syncAll]')).toBeVisible({timeout:12000});
+  await click('syncAll');await click('selected');
   await expect.poll(()=>fs.existsSync(path.join(other2,'two.txt'))).toBe(true);
   fs.writeFileSync(path.join(other2,'three.txt'),'three');
   fs.writeFileSync(path.join(other,'four.txt'),'four');

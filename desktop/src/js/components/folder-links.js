@@ -7,18 +7,28 @@ window.FolderLinks={
    const disabled=r.paused||r.remotePaused;
    const control=(...args)=>action(...args).replace('<button',disabled?'<button disabled':'<button');
    const state={draft:tr("本機草稿","本机草稿","Local draft"),pending:tr("等待傳送","等待发送","Queued"),incoming:tr("待接受","待接受","Invitation"),sent:tr("等待對方確認","等待对方确认","Awaiting approval"),linked:tr("已關聯","已关联","Linked"),declined:tr("邀請遭拒","邀请被拒绝","Invitation declined")}[r.state];
-   return `<section><div class="ws-line"><b>${icon('folder')}${esc(r.name)}</b><small>${r.paused?tr("已停用","已停用","Disabled"):r.remotePaused?tr("對方已停用","对方已停用","Disabled by peer"):state}</small>${r.root?action('open',tr("開啟資料夾","打开文件夹","Open folder"),'folder-open','square')+action('config',tr("資料夾設定","文件夹设置","Folder settings"),'settings-2','square'):''}</div>
+   const excluded=new Set([...(r.excluded||[]),...(r.otherExcluded||[])]).size;
+   const status=r.failed?window.FolderTools.issue(r.issue):r.checkedAt?tr('上次檢查','上次检查','Checked')+' '+new Date(r.checkedAt).toLocaleString(window.I18n.locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+   const count=r.checkedAt&&r.count!=null&&!r.failed?Number(r.count).toLocaleString(window.I18n.locale)+' '+tr('項差異','项差异','changes'):'';
+   return `<section class="sync-card"><div class="ws-line sync-heading"><b>${icon('folder')}${esc(r.name)}</b><small>${r.paused?tr("已停用","已停用","Disabled"):r.remotePaused?tr("對方已停用","对方已停用","Disabled by peer"):state}</small>${r.root?action('open',tr("開啟資料夾","打开文件夹","Open folder"),'folder-open','square')+action('config',tr("資料夾設定","文件夹设置","Folder settings"),'settings-2','square'):''}</div>
     <div class="ws-path"><span>${tr("本機","本机","Local")}</span><span>${esc(r.root||tr("尚未選擇","尚未选择","Not selected"))}</span><span>${tr("對方","对方","Peer")}</span><span>${esc(r.other||tr("等待對方選擇資料夾","等待对方选择目录","Waiting for peer to choose a folder"))}</span></div>
-    ${r.state==='linked'?'<div class="ws-line"><small>'+(r.auto?(r.remoteAuto?tr('雙方已開啟','双方已开启','Both enabled'):tr('等待對方開啟或重新檢查','等待对方开启或重新检查','Awaiting peer or recheck')):'')+'</small>'+action('history',tr('版本記錄','版本记录','History'),'history')+(r.auto?action('auto',tr('關閉自動同步','关闭自动同步','Disable auto-sync'),'pause'):r.allowed&&!disabled?action('auto',tr('開啟自動同步','开启自动同步','Enable auto-sync'),'zap'):'')+'</div>':''}
-    ${r.state==='linked'?'<div class="ws-line">'+control('scope',tr('同步範圍','同步范围','Sync scope'),'folder-tree')+action('exclusions',tr('排除目錄','排除目录','Excluded folders')+' ('+new Set([...(r.excluded||[]),...(r.otherExcluded||[])]).size+')','folder-minus')+'</div>':''}
-    <p class="ll-sync-summary">${r.allowed?window.FolderTools.mode(r.mode):tr("雙向比對","双向比对","Compare folders")} · ${r.auto?tr("儲存後同步","保存后同步","Sync on save"):r.interval?(tr("每","每","Every")+" ")+r.interval+(" "+tr("分鐘檢查","分钟检查","min")):tr("手動","手动","Manual")} ${r.lastSync?(" · "+tr("上次同步","上次同步","Last sync")+" ")+new Date(r.lastSync).toLocaleString(window.I18n.locale):''}</p>
+    ${r.state==='linked'?`<div class="sync-settings" title="${r.lastSync?tr('上次同步','上次同步','Last sync')+' '+new Date(r.lastSync).toLocaleString(window.I18n.locale):''}">
+     <span>${r.allowed?window.FolderTools.mode(r.mode):tr("雙向比對","双向比对","Compare folders")} · ${r.auto?(r.remoteAuto?tr('儲存後同步','保存后同步','Sync on save'):tr('等待對方開啟或重新檢查','等待对方开启或重新检查','Awaiting peer or recheck')):r.interval?tr("每","每","Every")+" "+r.interval+" "+tr("分鐘檢查","分钟检查","min"):tr("手動","手动","Manual")}</span>
+     ${r.auto||r.allowed&&!disabled?action('auto',r.auto?tr('關閉自動同步','关闭自动同步','Disable auto-sync'):tr('開啟自動同步','开启自动同步','Enable auto-sync')).replace('<button','<button aria-pressed="'+!!r.auto+'"'):''}
+    </div>
+    <div class="sync-tools">
+     ${control('scope',tr('同步範圍','同步范围','Sync scope'),'folder-tree')}
+     ${action('exclusions',tr('排除目錄','排除目录','Exclusions')+(excluded?' ('+excluded+')':''),'folder-minus')}
+     ${action('history',tr('版本記錄','版本记录','History'),'history')}
+     ${action('pause',r.paused?tr("恢復關聯","恢复关联","Enable link"):tr("停用關聯","停用关联","Disable link"),r.paused?'unlink':'link-2','square')}
+    </div>`:''}
     <div class="ws-line ws-bottom">${r.state==='linked'?
-     action('pause',r.paused?tr("恢復關聯","恢复关联","Enable link"):tr("停用關聯","停用关联","Disable link"),r.paused?'unlink':'link-2','square')+
-     action(disabled?'refresh':'rescan',tr("重新整理狀態","刷新状态","Refresh status"),'refresh-cw','square')+'<span class="ll-sync-space"></span>'+
+     action(disabled?'refresh':'rescan',tr("重新整理狀態","刷新状态","Refresh status"),'refresh-cw','square')+
+     '<div class="sync-meta"><strong>'+count+'</strong><small>'+esc(status)+'</small></div>'+
      control('diff',tr("檢視差異","查看差异","Review changes"),'list-filter')+control('sync',tr("立即同步","立即同步","Sync now"),'arrow-left-right','primary'):
      r.state==='incoming'?action('reject',tr("拒絕","拒绝","Decline"))+action('accept',tr("接受邀請","接受邀请","Accept"),'check','primary'):
      (r.root?'':action('removeLink',tr("移除","移除","Remove"),'unlink'))+(r.state==='sent'?action('refresh',tr("重新整理狀態","刷新状态","Refresh status"),'refresh-cw'):r.state==='declined'?'':action('invite',tr("傳送邀請","发送邀请","Send invitation"),'send','primary'))}</div>
-    ${r.failed?("<p>"+window.FolderTools.issue(r.issue)+"</p>"):r.checkedAt?("<p>"+tr("上次檢查","上次检查","Last check")+" ")+new Date(r.checkedAt).toLocaleString(window.I18n.locale)+' · '+r.count+(" "+tr("項差異","项差异","changes")+"</p>"):''}</section>`
+    ${r.state!=='linked'&&status?'<p>'+esc(status)+'</p>':''}</section>`
   }).join('');
  },
  form(item,btn,esc){
